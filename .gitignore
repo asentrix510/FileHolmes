@@ -1,0 +1,40 @@
+# Python environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Testing & coverage
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local databases, indexes, and logs
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+logs/
+*.log
+data/
+
+# Environment variables & secrets
+.env
+.env.*
+
+# Frontend (Milestone 7)
+frontend/node_modules/
+frontend/dist/
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
