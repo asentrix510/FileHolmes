@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from fileholmes.intel.classifier import FileCategory, classify_extension
 from fileholmes.scanner.walker import DiscoveredFile
 
 # Ensure common developer document/code types resolve consistently across Windows setups.
@@ -40,6 +41,7 @@ class FileMetadata:
     mime_type: str | None
     created_at: datetime | None
     modified_at: datetime
+    category: FileCategory = "other"
 
 
 def _to_utc_datetime(timestamp: float | None) -> datetime | None:
@@ -74,4 +76,5 @@ def extract_metadata(discovered: DiscoveredFile) -> FileMetadata:
         mime_type=guess_mime_type(discovered.name),
         created_at=created_at,
         modified_at=modified_at,
+        category=classify_extension(extension),
     )

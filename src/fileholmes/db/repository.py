@@ -22,16 +22,17 @@ ON CONFLICT(path) DO UPDATE SET
 
 _UPSERT_FILE_SQL = """
 INSERT INTO files (
-    folder_id, path, name, extension, size, mime_type,
+    folder_id, path, name, extension, size, mime_type, category,
     created_at, modified_at, indexed_at, scan_status
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'indexed')
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'indexed')
 ON CONFLICT(path) DO UPDATE SET
     folder_id = excluded.folder_id,
     name = excluded.name,
     extension = excluded.extension,
     size = excluded.size,
     mime_type = excluded.mime_type,
+    category = excluded.category,
     created_at = excluded.created_at,
     modified_at = excluded.modified_at,
     indexed_at = excluded.indexed_at,
@@ -100,6 +101,7 @@ class FileRepository:
                 item.extension,
                 item.size_bytes,
                 item.mime_type,
+                item.category,
                 item.created_at.isoformat() if item.created_at is not None else None,
                 item.modified_at.isoformat(),
                 ts,
