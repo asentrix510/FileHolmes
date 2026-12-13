@@ -6,10 +6,14 @@ from fileholmes.extract.base import (
     ExtractionStatus,
     ExtractorRegistry,
 )
+from fileholmes.extract.pdf_extractor import PdfExtractor
+from fileholmes.extract.text_extractor import PlainTextExtractor
 
 __all__ = [
     "BaseExtractor",
     "ExtractionResult",
     "ExtractionStatus",
     "ExtractorRegistry",
+    "PdfExtractor",
+    "PlainTextExtractor",
 ]
