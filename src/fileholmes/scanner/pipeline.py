@@ -1,10 +1,12 @@
-"""End-to-end Milestone 1 pipeline wiring filesystem traversal to SQLite persistence."""
+"""End-to-end Milestone 1/2 pipeline wiring filesystem traversal to incremental SQLite sync."""
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fileholmes.config import Settings
@@ -32,10 +34,19 @@ class ScanSummary:
     """Summary metrics returned after a filesystem scan finishes."""
 
     folders_scanned: int = 0
+    files_added: int = 0
+    files_modified: int = 0
+    files_unchanged: int = 0
+    files_deleted: int = 0
     files_indexed: int = 0
     errors_count: int = 0
     duration_seconds: float = 0.0
     errors: list[ScanError] = field(default_factory=list)
+
+
+def _is_under_errored_dir(file_path: str, errored_prefixes: tuple[str, ...]) -> bool:
+    """Return True when a previously known path lives inside a folder that errored this scan."""
+    return any(file_path == prefix or file_path.startswith(prefix) for prefix in errored_prefixes)
 
 
 def scan_and_index(
@@ -44,9 +55,13 @@ def scan_and_index(
     repository: FileRepository,
     progress_callback: Callable[[ScanProgress], None] | None = None,
 ) -> ScanSummary:
-    """Traverse `roots`, extract stat metadata, and batch-upsert into SQLite."""
+    """Incrementally traverse `roots`, skipping unchanged files and marking deleted ones."""
     start = time.perf_counter()
     batch_size = settings.scan_batch_size
+
+    existing_snapshot = repository.get_snapshot_for_roots(roots)
+    seen_paths: set[str] = set()
+    errored_dirs: list[str] = []
 
     folder_batch: list[DiscoveredFolder] = []
     file_batch: list[FileMetadata] = []
@@ -76,6 +91,22 @@ def scan_and_index(
             if len(folder_batch) >= batch_size:
                 flush_batches()
         elif isinstance(event, DiscoveredFile):
+            path_str = str(event.path)
+            seen_paths.add(path_str)
+
+            size = event.stat_result.st_size
+            modified_iso = datetime.fromtimestamp(event.stat_result.st_mtime, tz=UTC).isoformat()
+            previous = existing_snapshot.get(path_str)
+
+            if previous is not None and previous == (size, modified_iso, "indexed"):
+                summary.files_unchanged += 1
+                continue
+
+            if previous is None:
+                summary.files_added += 1
+            else:
+                summary.files_modified += 1
+
             file_batch.append(extract_metadata(event))
             summary.files_indexed += 1
             if len(file_batch) >= batch_size:
@@ -83,7 +114,22 @@ def scan_and_index(
         elif isinstance(event, ScanError):
             summary.errors_count += 1
             summary.errors.append(event)
+            err_str = str(event.path)
+            errored_dirs.append(err_str if err_str.endswith(os.sep) else f"{err_str}{os.sep}")
 
     flush_batches()
+
+    # Mark previously indexed files missing from this scan as deleted (unless inside errored dirs).
+    errored_prefixes = tuple(errored_dirs)
+    deleted_paths = [
+        path
+        for path, (_, _, status) in existing_snapshot.items()
+        if status == "indexed"
+        and path not in seen_paths
+        and not _is_under_errored_dir(path, errored_prefixes)
+    ]
+    if deleted_paths:
+        summary.files_deleted = repository.mark_files_deleted(deleted_paths)
+
     summary.duration_seconds = time.perf_counter() - start
     return summary

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -117,11 +119,51 @@ class FileRepository:
         row = self._conn.execute("SELECT COUNT(*) AS cnt FROM folders").fetchone()
         return int(row["cnt"])
 
-    def count_files(self) -> int:
-        """Return total indexed file count."""
-        row = self._conn.execute("SELECT COUNT(*) AS cnt FROM files").fetchone()
+    def count_files(self, status: str | None = "indexed") -> int:
+        """Return file count, defaulting to active (`indexed`) files."""
+        if status is None:
+            row = self._conn.execute("SELECT COUNT(*) AS cnt FROM files").fetchone()
+        else:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS cnt FROM files WHERE scan_status = ?", (status,)
+            ).fetchone()
         return int(row["cnt"])
 
     def get_file_by_path(self, path: str) -> sqlite3.Row | None:
         """Fetch a single indexed file row by exact path."""
         return self._conn.execute("SELECT * FROM files WHERE path = ?", (path,)).fetchone()
+
+    def get_snapshot_for_roots(
+        self, roots: Sequence[Path]
+    ) -> dict[str, tuple[int, str, str]]:
+        """Return `{path: (size, modified_at, scan_status)}` for files under `roots`."""
+        snapshot: dict[str, tuple[int, str, str]] = {}
+        for root in roots:
+            norm_root = str(root.expanduser().resolve())
+            prefix = norm_root if norm_root.endswith(os.sep) else f"{norm_root}{os.sep}"
+            rows = self._conn.execute(
+                """
+                SELECT path, size, modified_at, scan_status
+                FROM files
+                WHERE path = ? OR substr(path, 1, ?) = ?
+                """,
+                (norm_root, len(prefix), prefix),
+            ).fetchall()
+            for row in rows:
+                snapshot[str(row["path"])] = (
+                    int(row["size"]),
+                    str(row["modified_at"]),
+                    str(row["scan_status"]),
+                )
+        return snapshot
+
+    def mark_files_deleted(self, paths: Sequence[str]) -> int:
+        """Mark missing files as `deleted` without removing historical rows."""
+        if not paths:
+            return 0
+        with self._conn:
+            self._conn.executemany(
+                "UPDATE files SET scan_status = 'deleted' WHERE path = ?",
+                [(p,) for p in paths],
+            )
+        return len(paths)
