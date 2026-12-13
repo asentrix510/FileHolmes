@@ -5,9 +5,11 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
-from fileholmes.scanner.metadata import FileMetadata
-from fileholmes.scanner.walker import DiscoveredFolder
+if TYPE_CHECKING:
+    from fileholmes.scanner.metadata import FileMetadata
+    from fileholmes.scanner.walker import DiscoveredFolder
 
 _UPSERT_FOLDER_SQL = """
 INSERT INTO folders (path, name, parent_id, last_scanned_at)
