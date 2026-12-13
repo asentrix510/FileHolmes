@@ -44,8 +44,8 @@ class SensitiveDataFilter(logging.Filter):
         self.enabled = enabled
 
     def filter(self, record: logging.LogRecord) -> bool:
-        """Mutate record in-place to redact sensitive fields; always returns True."""
-        if not self.enabled:
+        """Mutate record in-place once across handlers to redact sensitive fields."""
+        if not self.enabled or getattr(record, "_fileholmes_redacted", False):
             return True
 
         # Format message first so `%s` args are also inspected and safely sanitized.
@@ -63,6 +63,7 @@ class SensitiveDataFilter(logging.Filter):
                 else:
                     record.__dict__[key] = "[REDACTED]"
 
+        record._fileholmes_redacted = True
         return True
 
 
