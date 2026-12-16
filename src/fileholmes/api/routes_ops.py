@@ -18,6 +18,9 @@ from fileholmes.api.schemas import (
     RecommendationStatusRequest,
     RevealPathRequest,
     RevealPathResponse,
+    SafeDeleteBatchRequest,
+    SafeDeleteBatchResponse,
+    SafeDeleteBatchSkipped,
     SafeDeleteRequest,
 )
 from fileholmes.ops import (
@@ -229,3 +232,28 @@ def safe_delete_endpoint(payload: SafeDeleteRequest, conn: DbDep) -> OperationRe
         created_at=record.created_at,
         undone_at=record.undone_at,
     )
+
+
+@router.post("/ops/safe-delete-batch", response_model=SafeDeleteBatchResponse)
+def safe_delete_batch_endpoint(
+    payload: SafeDeleteBatchRequest,
+    conn: DbDep,
+) -> SafeDeleteBatchResponse:
+    """Safely send multiple duplicate files to the Recycle Bin, keeping at least one copy."""
+    allowed_roots = _get_allowed_roots(conn)
+    deleted_paths: list[str] = []
+    skipped: list[SafeDeleteBatchSkipped] = []
+
+    for raw_path in payload.paths:
+        try:
+            record = safe_delete_file(
+                conn,
+                raw_path,
+                allowed_roots,
+                require_duplicate=payload.require_duplicate,
+            )
+            deleted_paths.append(record.source_path)
+        except (UnsafePathError, OSError) as exc:
+            skipped.append(SafeDeleteBatchSkipped(path=raw_path, reason=str(exc)))
+
+    return SafeDeleteBatchResponse(deleted_paths=deleted_paths, skipped=skipped)

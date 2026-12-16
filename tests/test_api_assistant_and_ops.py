@@ -233,3 +233,36 @@ def test_safe_delete_enforces_guards_and_duplicate_safety(tmp_path: Path, monkey
         )
         assert del_solo.status_code == 200
         assert solo.resolve() in trashed
+
+
+def test_safe_delete_batch_keeps_last_copy_and_reports_skipped(
+    tmp_path: Path, monkeypatch
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    copies = [workspace / f"copy_{i}.bin" for i in range(3)]
+    for c in copies:
+        c.write_bytes(b"batch-dup-bytes")
+
+    trashed: list[Path] = []
+
+    def fake_recycle(target: Path) -> None:
+        trashed.append(target)
+        target.unlink()
+
+    monkeypatch.setattr("fileholmes.ops.safe_ops.send_to_recycle_bin", fake_recycle)
+
+    app = create_app(Settings(data_dir=tmp_path / "app"), enable_file_logging=False)
+    with TestClient(app) as client:
+        assert client.post("/api/scan", json={"roots": [str(workspace)]}).status_code == 200
+
+        res = client.post(
+            "/api/ops/safe-delete-batch",
+            json={"paths": [str(c) for c in copies], "require_duplicate": True},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert len(body["deleted_paths"]) == 2
+        assert len(body["skipped"]) == 1
+        assert copies[2].exists()
+        assert len(trashed) == 2

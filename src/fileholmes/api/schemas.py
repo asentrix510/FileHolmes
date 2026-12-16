@@ -282,3 +282,18 @@ class RevealPathResponse(BaseModel):
 class SafeDeleteRequest(BaseModel):
     path: str = Field(..., min_length=1)
     require_duplicate: bool = True
+
+
+class SafeDeleteBatchRequest(BaseModel):
+    paths: list[str] = Field(..., min_length=1, max_length=500)
+    require_duplicate: bool = True
+
+
+class SafeDeleteBatchSkipped(BaseModel):
+    path: str
+    reason: str
+
+
+class SafeDeleteBatchResponse(BaseModel):
+    deleted_paths: list[str]
+    skipped: list[SafeDeleteBatchSkipped]

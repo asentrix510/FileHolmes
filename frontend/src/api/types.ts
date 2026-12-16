@@ -240,3 +240,8 @@ export interface RevealPathResponse {
   path: string;
   missing: boolean;
 }
+
+export interface SafeDeleteBatchResponse {
+  deleted_paths: string[];
+  skipped: { path: string; reason: string }[];
+}

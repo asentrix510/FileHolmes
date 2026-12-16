@@ -13,6 +13,7 @@ import type {
   ProjectInfo,
   Recommendation,
   RevealPathResponse,
+  SafeDeleteBatchResponse,
   ScanJobStatus,
   ScanRequest,
   ScanResponse,
@@ -157,5 +158,10 @@ export const api = {
     requestJson<OperationRecord>("/api/ops/safe-delete", {
       method: "POST",
       body: JSON.stringify({ path, require_duplicate: requireDuplicate }),
+    }),
+  safeDeleteBatch: (paths: string[], requireDuplicate = true) =>
+    requestJson<SafeDeleteBatchResponse>("/api/ops/safe-delete-batch", {
+      method: "POST",
+      body: JSON.stringify({ paths, require_duplicate: requireDuplicate }),
     }),
 };
