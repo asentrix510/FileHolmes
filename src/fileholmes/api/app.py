@@ -219,7 +219,7 @@ def create_app(
         )
 
     @app.get("/api/scan/status", response_model=ScanJobStatusResponse, tags=["scanner"])
-    def get_scan_status(request: Request) -> ScanJobStatusResponse:
+    async def get_scan_status(request: Request) -> ScanJobStatusResponse:
         manager: ScanJobManager = request.app.state.scan_jobs
         snap = manager.get_status()
         return ScanJobStatusResponse(
@@ -236,7 +236,7 @@ def create_app(
         )
 
     @app.post("/api/scan/stop", response_model=ScanJobStatusResponse, tags=["scanner"])
-    def stop_scan(request: Request) -> ScanJobStatusResponse:
+    async def stop_scan(request: Request) -> ScanJobStatusResponse:
         manager: ScanJobManager = request.app.state.scan_jobs
         snap = manager.request_cancel()
         return ScanJobStatusResponse(

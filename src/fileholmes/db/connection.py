@@ -124,9 +124,9 @@ def connect_db(db_path: Path, *, check_same_thread: bool = False) -> sqlite3.Con
     and close a per-request connection across different worker threads safely.
     """
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), timeout=30.0, check_same_thread=check_same_thread)
+    conn = sqlite3.connect(str(db_path), timeout=60.0, check_same_thread=check_same_thread)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout=5000;")
+    conn.execute("PRAGMA busy_timeout=60000;")
     conn.execute("PRAGMA synchronous=NORMAL;")
     conn.execute("PRAGMA foreign_keys=ON;")
     return conn

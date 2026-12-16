@@ -11,13 +11,21 @@ export function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([api.health(), api.analytics(5), api.projects()])
+    const controller = new AbortController();
+    Promise.all([
+      api.health(controller.signal),
+      api.analytics(5, controller.signal),
+      api.projects(controller.signal),
+    ])
       .then(([h, a, p]) => {
         setHealth(h);
         setAnalytics(a);
         setProjects(p);
       })
-      .catch((err: Error) => setError(err.message));
+      .catch((err: Error) => {
+        if (err.name !== "AbortError") setError(err.message);
+      });
+    return () => controller.abort();
   }, []);
 
   if (error) {

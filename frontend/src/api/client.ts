@@ -47,8 +47,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => requestJson<HealthResponse>("/api/health"),
-  drives: () => requestJson<DriveInfo[]>("/api/drives"),
+  health: (signal?: AbortSignal) => requestJson<HealthResponse>("/api/health", { signal }),
+  drives: (signal?: AbortSignal) => requestJson<DriveInfo[]>("/api/drives", { signal }),
   scan: (payload: ScanRequest) =>
     requestJson<ScanResponse>("/api/scan", {
       method: "POST",
@@ -81,10 +81,11 @@ export const api = {
     return requestJson<FileListResponse>(`/api/files?${sp.toString()}`);
   },
   fileDetail: (fileId: number) => requestJson<FileDetail>(`/api/files/${fileId}`),
-  analytics: (topN = 10) => requestJson<AnalyticsResponse>(`/api/analytics?top_n=${topN}`),
-  projects: () => requestJson<ProjectInfo[]>("/api/projects"),
-  duplicates: (includeEmpty = false) =>
-    requestJson<DuplicatesResponse>(`/api/duplicates?include_empty=${includeEmpty}`),
+  analytics: (topN = 10, signal?: AbortSignal) =>
+    requestJson<AnalyticsResponse>(`/api/analytics?top_n=${topN}`, { signal }),
+  projects: (signal?: AbortSignal) => requestJson<ProjectInfo[]>("/api/projects", { signal }),
+  duplicates: (includeEmpty = false, signal?: AbortSignal) =>
+    requestJson<DuplicatesResponse>(`/api/duplicates?include_empty=${includeEmpty}`, { signal }),
   search: (params: {
     q: string;
     mode: "keyword" | "semantic" | "hybrid";

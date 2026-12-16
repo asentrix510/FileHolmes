@@ -8,7 +8,14 @@ export function DuplicatesPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api.duplicates(false).then(setData).catch((e: Error) => setError(e.message));
+    const controller = new AbortController();
+    api
+      .duplicates(false, controller.signal)
+      .then(setData)
+      .catch((e: Error) => {
+        if (e.name !== "AbortError") setError(e.message);
+      });
+    return () => controller.abort();
   }, []);
 
   if (error) return <p className="text-rose-400">{error}</p>;
