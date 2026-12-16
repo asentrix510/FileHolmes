@@ -1,0 +1,44 @@
+"""FastAPI dependency providers for settings, SQLite connections, and embeddings."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from typing import Annotated
+
+from fastapi import Depends, Request
+
+from fileholmes.config import Settings, get_settings
+from fileholmes.db import connect_db
+from fileholmes.search import EmbeddingProvider, SentenceTransformerProvider
+
+
+def get_app_settings(request: Request) -> Settings:
+    """Return app-scoped Settings if attached to `app.state`, else default Settings."""
+    settings = getattr(request.app.state, "settings", None)
+    return settings if isinstance(settings, Settings) else get_settings()
+
+
+SettingsDep = Annotated[Settings, Depends(get_app_settings)]
+
+
+def get_db(settings: SettingsDep) -> Iterator[sqlite3.Connection]:
+    """Yield a thread-local SQLite connection per request and close it afterward."""
+    conn = connect_db(settings.resolved_db_path)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def get_embedding_provider(request: Request) -> EmbeddingProvider:
+    """Return shared lazy-loaded embedding provider from `app.state`."""
+    provider = getattr(request.app.state, "embedding_provider", None)
+    if provider is None:
+        provider = SentenceTransformerProvider()
+        request.app.state.embedding_provider = provider
+    return provider
+
+
+DbDep = Annotated[sqlite3.Connection, Depends(get_db)]
+EmbeddingProviderDep = Annotated[EmbeddingProvider, Depends(get_embedding_provider)]
