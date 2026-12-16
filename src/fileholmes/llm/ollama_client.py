@@ -89,6 +89,24 @@ class OllamaClient:
         except httpx.HTTPError:
             return False
 
+    def _resolve_fallback_model(self) -> tuple[str | None, list[str]]:
+        """Find a matching installed tag (for example `llama3.2:latest` for `llama3.2:3b`)."""
+        installed = self.list_models()
+        base = self._model.split(":", 1)[0]
+        latest = f"{base}:latest"
+        if latest in installed and latest != self._model:
+            return latest, installed
+        for candidate in installed:
+            if (candidate == base or candidate.startswith(f"{base}:")) and candidate != self._model:
+                return candidate, installed
+        return None, installed
+
+    def _post_chat(self, body: dict[str, Any]) -> dict[str, Any]:
+        with self._make_client(timeout=self._timeout) as client:
+            resp = client.post("/api/chat", json=body)
+            resp.raise_for_status()
+            return resp.json()
+
     def generate(
         self,
         system_prompt: str,
@@ -98,8 +116,9 @@ class OllamaClient:
         json_mode: bool = False,
     ) -> LLMResult:
         """Send a non-streaming chat completion request to Ollama with safe fallbacks."""
+        active_model = self._model
         body: dict[str, Any] = {
-            "model": self._model,
+            "model": active_model,
             "stream": False,
             "messages": [
                 {"role": "system", "content": system_prompt},
@@ -111,16 +130,75 @@ class OllamaClient:
             body["format"] = "json"
 
         try:
-            with self._make_client(timeout=self._timeout) as client:
-                resp = client.post("/api/chat", json=body)
-                resp.raise_for_status()
-                data = resp.json()
+            data = self._post_chat(body)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                fallback, installed = self._resolve_fallback_model()
+                if fallback is not None:
+                    logger.info(
+                        "Resolved Ollama model '%s' to installed '%s'",
+                        active_model,
+                        fallback,
+                    )
+                    active_model = fallback
+                    self._model = fallback
+                    body["model"] = fallback
+                    try:
+                        data = self._post_chat(body)
+                    except httpx.TimeoutException:
+                        logger.warning(
+                            "Ollama request timed out after %.1fs on '%s'",
+                            self._timeout,
+                            fallback,
+                        )
+                        return LLMResult(
+                            ok=False,
+                            text="",
+                            model=fallback,
+                            available=True,
+                            error=f"Local model timed out after {self._timeout:.0f}s.",
+                        )
+                    except (httpx.HTTPError, ValueError) as retry_exc:
+                        return LLMResult(
+                            ok=False,
+                            text="",
+                            model=fallback,
+                            available=True,
+                            error=f"Ollama error while calling '{fallback}': {retry_exc}",
+                        )
+                else:
+                    detail = exc.response.text[:200] if exc.response is not None else str(exc)
+                    logger.warning("Ollama HTTP error %s: %s", exc.response.status_code, detail)
+                    hint = f" Installed: {', '.join(installed)}." if installed else ""
+                    return LLMResult(
+                        ok=False,
+                        text="",
+                        model=active_model,
+                        available=True,
+                        error=(
+                            f"Ollama error ({exc.response.status_code}): "
+                            f"model '{active_model}' may not be pulled.{hint}"
+                        ),
+                    )
+            else:
+                detail = exc.response.text[:200] if exc.response is not None else str(exc)
+                logger.warning("Ollama HTTP error %s: %s", exc.response.status_code, detail)
+                return LLMResult(
+                    ok=False,
+                    text="",
+                    model=active_model,
+                    available=True,
+                    error=(
+                        f"Ollama error ({exc.response.status_code}): "
+                        f"model '{active_model}' may not be pulled."
+                    ),
+                )
         except httpx.ConnectError:
             logger.warning("Ollama server is unreachable at %s", self._base_url)
             return LLMResult(
                 ok=False,
                 text="",
-                model=self._model,
+                model=active_model,
                 available=False,
                 error="Local Ollama server is not running. Start Ollama to enable AI answers.",
             )
@@ -129,28 +207,15 @@ class OllamaClient:
             return LLMResult(
                 ok=False,
                 text="",
-                model=self._model,
+                model=active_model,
                 available=True,
                 error=f"Local model timed out after {self._timeout:.0f}s.",
-            )
-        except httpx.HTTPStatusError as exc:
-            detail = exc.response.text[:200] if exc.response is not None else str(exc)
-            logger.warning("Ollama HTTP error %s: %s", exc.response.status_code, detail)
-            return LLMResult(
-                ok=False,
-                text="",
-                model=self._model,
-                available=True,
-                error=(
-                    f"Ollama error ({exc.response.status_code}): "
-                    f"model '{self._model}' may not be pulled."
-                ),
             )
         except (httpx.HTTPError, ValueError) as exc:
             return LLMResult(
                 ok=False,
                 text="",
-                model=self._model,
+                model=active_model,
                 available=False,
                 error=f"Unexpected Ollama communication error: {exc}",
             )
@@ -161,9 +226,9 @@ class OllamaClient:
             return LLMResult(
                 ok=False,
                 text="",
-                model=self._model,
+                model=active_model,
                 available=True,
                 error="Ollama returned an empty response.",
             )
 
-        return LLMResult(ok=True, text=content.strip(), model=self._model, available=True)
+        return LLMResult(ok=True, text=content.strip(), model=active_model, available=True)

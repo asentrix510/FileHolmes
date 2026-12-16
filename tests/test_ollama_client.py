@@ -67,3 +67,28 @@ def test_ollama_client_handles_offline_timeout_and_missing_model() -> None:
     res_404 = missing.generate("sys", "hi")
     assert res_404.ok is False
     assert "404" in (res_404.error or "")
+
+
+def test_ollama_client_resolves_latest_tag_on_404() -> None:
+    seen_models: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": "llama3.2:latest"}]})
+        if request.url.path == "/api/chat":
+            payload = json.loads(request.content.decode("utf-8"))
+            seen_models.append(payload["model"])
+            if payload["model"] == "llama3.2:3b":
+                return httpx.Response(404, text="model 'llama3.2:3b' not found")
+            return httpx.Response(
+                200,
+                json={"message": {"role": "assistant", "content": "Resolved cleanly."}},
+            )
+        return httpx.Response(404)
+
+    client = OllamaClient(model="llama3.2:3b", transport=httpx.MockTransport(handler))
+    res = client.generate("sys", "hi")
+    assert res.ok is True
+    assert res.model == "llama3.2:latest"
+    assert client.model_name == "llama3.2:latest"
+    assert seen_models == ["llama3.2:3b", "llama3.2:latest"]
