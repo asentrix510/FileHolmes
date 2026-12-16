@@ -4,6 +4,7 @@ import {
   Copy,
   FolderTree,
   HardDrive,
+  Layers,
   LayoutDashboard,
   Lightbulb,
   Search,
@@ -13,6 +14,7 @@ import {
 const NAV_ITEMS = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard },
   { to: "/explorer", label: "File Explorer", icon: FolderTree },
+  { to: "/groups", label: "File Groups", icon: Layers },
   { to: "/search", label: "Smart Search", icon: Search },
   { to: "/assistant", label: "AI Assistant", icon: Bot },
   { to: "/duplicates", label: "Duplicates", icon: Copy },

@@ -245,3 +245,37 @@ export interface SafeDeleteBatchResponse {
   deleted_paths: string[];
   skipped: { path: string; reason: string }[];
 }
+
+export interface GroupedFile {
+  file_id: number;
+  path: string;
+  name: string;
+  category: string;
+  size_bytes: number;
+  modified_at: string;
+}
+
+export interface FileGroup {
+  group_id: string;
+  group_type: "topic" | "folder_category";
+  title: string;
+  reason: string;
+  suggested_folder: string;
+  total_bytes: number;
+  file_count: number;
+  files: GroupedFile[];
+}
+
+export interface FileGroupsResponse {
+  groups: FileGroup[];
+  total_groups: number;
+  total_files_grouped: number;
+  total_bytes_grouped: number;
+}
+
+export interface OrganizeGroupResponse {
+  destination_folder: string;
+  moved_paths: string[];
+  operation_ids: number[];
+  skipped: { path: string; reason: string }[];
+}

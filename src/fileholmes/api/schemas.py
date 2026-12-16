@@ -297,3 +297,42 @@ class SafeDeleteBatchSkipped(BaseModel):
 class SafeDeleteBatchResponse(BaseModel):
     deleted_paths: list[str]
     skipped: list[SafeDeleteBatchSkipped]
+
+
+class GroupedFileResponse(BaseModel):
+    file_id: int
+    path: str
+    name: str
+    category: str
+    size_bytes: int
+    modified_at: str
+
+
+class FileGroupResponse(BaseModel):
+    group_id: str
+    group_type: str
+    title: str
+    reason: str
+    suggested_folder: str
+    total_bytes: int
+    file_count: int
+    files: list[GroupedFileResponse]
+
+
+class FileGroupsResponse(BaseModel):
+    groups: list[FileGroupResponse]
+    total_groups: int
+    total_files_grouped: int
+    total_bytes_grouped: int
+
+
+class OrganizeGroupRequest(BaseModel):
+    destination_folder: str = Field(..., min_length=1)
+    paths: list[str] = Field(..., min_length=1, max_length=200)
+
+
+class OrganizeGroupResponse(BaseModel):
+    destination_folder: str
+    moved_paths: list[str]
+    operation_ids: list[int]
+    skipped: list[SafeDeleteBatchSkipped]

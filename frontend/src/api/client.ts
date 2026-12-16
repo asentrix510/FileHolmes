@@ -5,11 +5,13 @@ import type {
   DriveInfo,
   DuplicatesResponse,
   FileDetail,
+  FileGroupsResponse,
   FileListResponse,
   FolderItem,
   HealthResponse,
   OperationPreview,
   OperationRecord,
+  OrganizeGroupResponse,
   ProjectInfo,
   Recommendation,
   RevealPathResponse,
@@ -163,5 +165,25 @@ export const api = {
     requestJson<SafeDeleteBatchResponse>("/api/ops/safe-delete-batch", {
       method: "POST",
       body: JSON.stringify({ paths, require_duplicate: requireDuplicate }),
+    }),
+  groups: (
+    params: {
+      path_filter?: string;
+      group_type?: "topic" | "folder_category";
+      limit?: number;
+    } = {},
+    signal?: AbortSignal
+  ) => {
+    const sp = new URLSearchParams();
+    if (params.path_filter) sp.set("path_filter", params.path_filter);
+    if (params.group_type) sp.set("group_type", params.group_type);
+    if (params.limit != null) sp.set("limit", String(params.limit));
+    const qs = sp.toString();
+    return requestJson<FileGroupsResponse>(`/api/groups${qs ? `?${qs}` : ""}`, { signal });
+  },
+  organizeGroup: (destinationFolder: string, paths: string[]) =>
+    requestJson<OrganizeGroupResponse>("/api/ops/organize-group", {
+      method: "POST",
+      body: JSON.stringify({ destination_folder: destinationFolder, paths }),
     }),
 };

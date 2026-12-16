@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, HTTPException, Query, status
 
 from fileholmes.api.deps import DbDep
@@ -13,14 +15,23 @@ from fileholmes.api.schemas import (
     DuplicatesResponse,
     ExtensionStatResponse,
     FileDetailResponse,
+    FileGroupResponse,
+    FileGroupsResponse,
     FileItemResponse,
     FileListResponse,
     FileStatResponse,
     FolderItemResponse,
     FolderStatResponse,
+    GroupedFileResponse,
     ProjectResponse,
 )
-from fileholmes.intel import detect_projects, find_duplicates, get_storage_summary
+from fileholmes.intel import (
+    GroupType,
+    build_file_groups,
+    detect_projects,
+    find_duplicates,
+    get_storage_summary,
+)
 
 router = APIRouter(prefix="/api", tags=["explorer & intelligence"])
 
@@ -281,4 +292,48 @@ def list_duplicates(
         ],
         total_groups=len(groups),
         total_wasted_bytes=total_wasted,
+    )
+
+
+@router.get("/groups", response_model=FileGroupsResponse)
+def list_file_groups(
+    conn: DbDep,
+    path_filter: str | None = Query(default=None),
+    group_type: Annotated[GroupType | None, Query()] = None,
+    limit: int = Query(default=60, ge=1, le=200),
+) -> FileGroupsResponse:
+    """Group related files by topic similarity and cluttered folder categories."""
+    summary = build_file_groups(
+        conn,
+        path_filter=path_filter,
+        group_type=group_type,
+        limit=limit,
+    )
+    return FileGroupsResponse(
+        groups=[
+            FileGroupResponse(
+                group_id=g.group_id,
+                group_type=g.group_type,
+                title=g.title,
+                reason=g.reason,
+                suggested_folder=g.suggested_folder,
+                total_bytes=g.total_bytes,
+                file_count=g.file_count,
+                files=[
+                    GroupedFileResponse(
+                        file_id=f.file_id,
+                        path=f.path,
+                        name=f.name,
+                        category=f.category,
+                        size_bytes=f.size_bytes,
+                        modified_at=f.modified_at,
+                    )
+                    for f in g.files
+                ],
+            )
+            for g in summary.groups
+        ],
+        total_groups=summary.total_groups,
+        total_files_grouped=summary.total_files_grouped,
+        total_bytes_grouped=summary.total_bytes_grouped,
     )

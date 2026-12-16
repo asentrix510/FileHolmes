@@ -5,6 +5,7 @@ import { AssistantPage } from "./pages/AssistantPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DuplicatesPage } from "./pages/DuplicatesPage";
 import { ExplorerPage } from "./pages/ExplorerPage";
+import { GroupsPage } from "./pages/GroupsPage";
 import { RecommendationsPage } from "./pages/RecommendationsPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -16,6 +17,7 @@ export function App() {
         <Route path="/" element={<Layout />}>
           <Route index element={<DashboardPage />} />
           <Route path="explorer" element={<ExplorerPage />} />
+          <Route path="groups" element={<GroupsPage />} />
           <Route path="search" element={<SearchPage />} />
           <Route path="assistant" element={<AssistantPage />} />
           <Route path="duplicates" element={<DuplicatesPage />} />

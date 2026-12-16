@@ -14,6 +14,8 @@ from fileholmes.api.schemas import (
     OperationPreviewResponse,
     OperationRecordResponse,
     OperationRequest,
+    OrganizeGroupRequest,
+    OrganizeGroupResponse,
     RecommendationResponse,
     RecommendationStatusRequest,
     RevealPathRequest,
@@ -257,3 +259,47 @@ def safe_delete_batch_endpoint(
             skipped.append(SafeDeleteBatchSkipped(path=raw_path, reason=str(exc)))
 
     return SafeDeleteBatchResponse(deleted_paths=deleted_paths, skipped=skipped)
+
+
+@router.post("/ops/organize-group", response_model=OrganizeGroupResponse)
+def organize_group_endpoint(
+    payload: OrganizeGroupRequest,
+    conn: DbDep,
+) -> OrganizeGroupResponse:
+    """Create destination folder if needed and safely move grouped files with undo history."""
+    allowed_roots = _get_allowed_roots(conn)
+    try:
+        dest_dir = validate_safe_path(
+            payload.destination_folder, allowed_roots, allow_root_itself=False
+        )
+    except UnsafePathError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    operation_ids: list[int] = []
+    if not dest_dir.exists():
+        try:
+            mkdir_rec = execute_operation(conn, "mkdir", str(dest_dir), None, allowed_roots)
+            operation_ids.append(mkdir_rec.id)
+        except (UnsafePathError, OSError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            ) from exc
+
+    moved_paths: list[str] = []
+    skipped: list[SafeDeleteBatchSkipped] = []
+    for raw_path in payload.paths:
+        src_path = Path(raw_path)
+        dest_file = dest_dir / src_path.name
+        try:
+            rec = execute_operation(conn, "move", raw_path, str(dest_file), allowed_roots)
+            moved_paths.append(rec.source_path)
+            operation_ids.append(rec.id)
+        except (UnsafePathError, OSError) as exc:
+            skipped.append(SafeDeleteBatchSkipped(path=raw_path, reason=str(exc)))
+
+    return OrganizeGroupResponse(
+        destination_folder=str(dest_dir),
+        moved_paths=moved_paths,
+        operation_ids=operation_ids,
+        skipped=skipped,
+    )
