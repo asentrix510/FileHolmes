@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 import threading
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -124,10 +126,40 @@ def _find_duplicates_locked(
 
     flush_hashes()
 
-    groups = [
-        DuplicateGroup(sha256=digest, size_bytes=size, files=tuple(items))
+    # Verify cached paths still exist on disk so manually deleted files disappear immediately.
+    candidate_groups = [
+        (size, digest, items)
         for (size, digest), items in grouped.items()
         if len(items) > 1
     ]
+    paths_to_check = [item.path for _, _, items in candidate_groups for item in items]
+    if len(paths_to_check) > 200:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            exists_list = list(pool.map(os.path.isfile, paths_to_check, chunksize=64))
+    else:
+        exists_list = [os.path.isfile(p) for p in paths_to_check]
+    exists_by_path = dict(zip(paths_to_check, exists_list, strict=True))
+
+    missing_ids: list[tuple[int]] = []
+    groups: list[DuplicateGroup] = []
+    for size, digest, items in candidate_groups:
+        live_items: list[DuplicateFile] = []
+        for item in items:
+            if exists_by_path.get(item.path, False):
+                live_items.append(item)
+            else:
+                missing_ids.append((item.file_id,))
+        if len(live_items) > 1:
+            groups.append(
+                DuplicateGroup(sha256=digest, size_bytes=size, files=tuple(live_items))
+            )
+
+    if missing_ids:
+        with conn:
+            conn.executemany(
+                "UPDATE files SET scan_status = 'deleted' WHERE id = ?",
+                missing_ids,
+            )
+
     groups.sort(key=lambda g: g.wasted_bytes, reverse=True)
     return groups

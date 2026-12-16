@@ -83,6 +83,14 @@ def test_find_duplicates_handles_name_and_size_collisions_and_caches_hashes(
         cached_groups = find_duplicates(conn)
         assert len(cached_groups) == 1
         assert cached_groups[0].sha256 == groups[0].sha256
+
+        # If a user deletes copies manually on disk later, cached duplicates must prune them.
+        (workspace / "b" / "backup.pdf").unlink()
+        (workspace / "b" / "final_final.pdf").unlink()
+        assert find_duplicates(conn) == []
+        deleted_row = repo.get_file_by_path(str((workspace / "b" / "backup.pdf").resolve()))
+        assert deleted_row is not None
+        assert deleted_row["scan_status"] == "deleted"
     finally:
         conn.close()
 
