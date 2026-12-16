@@ -1,0 +1,141 @@
+import type {
+  AnalyticsResponse,
+  AssistantChatResponse,
+  AssistantStatusResponse,
+  DriveInfo,
+  DuplicatesResponse,
+  FileDetail,
+  FileListResponse,
+  FolderItem,
+  HealthResponse,
+  OperationPreview,
+  OperationRecord,
+  ProjectInfo,
+  Recommendation,
+  ScanRequest,
+  ScanResponse,
+  SearchResponse,
+} from "./types";
+
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE_URL}${path}`, {
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    ...init,
+  });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = (await res.json()) as { detail?: string };
+      if (body.detail) detail = body.detail;
+    } catch {
+      // keep statusText fallback
+    }
+    throw new ApiError(res.status, detail);
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  health: () => requestJson<HealthResponse>("/api/health"),
+  drives: () => requestJson<DriveInfo[]>("/api/drives"),
+  scan: (payload: ScanRequest) =>
+    requestJson<ScanResponse>("/api/scan", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  folders: (parentId?: number | null) => {
+    const qs = parentId != null ? `?parent_id=${parentId}` : "";
+    return requestJson<FolderItem[]>(`/api/folders${qs}`);
+  },
+  files: (params: {
+    folder_id?: number;
+    category?: string;
+    extension?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const sp = new URLSearchParams();
+    if (params.folder_id != null) sp.set("folder_id", String(params.folder_id));
+    if (params.category) sp.set("category", params.category);
+    if (params.extension) sp.set("extension", params.extension);
+    if (params.limit != null) sp.set("limit", String(params.limit));
+    if (params.offset != null) sp.set("offset", String(params.offset));
+    return requestJson<FileListResponse>(`/api/files?${sp.toString()}`);
+  },
+  fileDetail: (fileId: number) => requestJson<FileDetail>(`/api/files/${fileId}`),
+  analytics: (topN = 10) => requestJson<AnalyticsResponse>(`/api/analytics?top_n=${topN}`),
+  projects: () => requestJson<ProjectInfo[]>("/api/projects"),
+  duplicates: (includeEmpty = false) =>
+    requestJson<DuplicatesResponse>(`/api/duplicates?include_empty=${includeEmpty}`),
+  search: (params: {
+    q: string;
+    mode: "keyword" | "semantic" | "hybrid";
+    category?: string;
+    extension?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const sp = new URLSearchParams({
+      q: params.q,
+      mode: params.mode,
+      limit: String(params.limit ?? 20),
+      offset: String(params.offset ?? 0),
+    });
+    if (params.category) sp.set("category", params.category);
+    if (params.extension) sp.set("extension", params.extension);
+    return requestJson<SearchResponse>(`/api/search?${sp.toString()}`);
+  },
+  assistantStatus: () => requestJson<AssistantStatusResponse>("/api/assistant/status"),
+  assistantChat: (question: string, topK = 5) =>
+    requestJson<AssistantChatResponse>("/api/assistant/chat", {
+      method: "POST",
+      body: JSON.stringify({ question, top_k: topK }),
+    }),
+  recommendations: () => requestJson<Recommendation[]>("/api/recommendations"),
+  generateRecommendations: () =>
+    requestJson<Recommendation[]>("/api/recommendations/generate", { method: "POST" }),
+  updateRecommendationStatus: (id: number, status: "pending" | "accepted" | "dismissed") =>
+    requestJson<Recommendation>(`/api/recommendations/${id}/status`, {
+      method: "POST",
+      body: JSON.stringify({ status }),
+    }),
+  previewOp: (
+    operation_type: "move" | "rename" | "mkdir",
+    source_path: string,
+    destination_path?: string
+  ) =>
+    requestJson<OperationPreview>("/api/ops/preview", {
+      method: "POST",
+      body: JSON.stringify({
+        operation_type,
+        source_path,
+        destination_path: destination_path || null,
+      }),
+    }),
+  executeOp: (
+    operation_type: "move" | "rename" | "mkdir",
+    source_path: string,
+    destination_path?: string
+  ) =>
+    requestJson<OperationRecord>("/api/ops/execute", {
+      method: "POST",
+      body: JSON.stringify({
+        operation_type,
+        source_path,
+        destination_path: destination_path || null,
+      }),
+    }),
+  undoOp: (opId: number) =>
+    requestJson<OperationRecord>(`/api/ops/undo/${opId}`, { method: "POST" }),
+  opsHistory: () => requestJson<OperationRecord[]>("/api/ops/history"),
+};
