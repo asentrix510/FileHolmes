@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     scan_batch_size: int = Field(default=500, ge=1, le=10_000)
     hash_chunk_size_bytes: int = Field(default=1024 * 1024, ge=4096)
 
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "llama3.2:3b"
+    ollama_timeout_seconds: float = Field(default=30.0, gt=0.0, le=300.0)
+
     @field_validator("data_dir", "db_path", "log_dir", mode="after")
     @classmethod
     def _normalize_path(cls, value: Path | None) -> Path | None:
