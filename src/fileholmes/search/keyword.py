@@ -65,7 +65,7 @@ def build_fts_query(raw_query: str, *, prefix_last: bool = True) -> str | None:
     return " ".join(parts)
 
 
-def _build_filter_sql(filters: SearchFilters | None) -> tuple[str, list[object]]:
+def build_file_filter_sql(filters: SearchFilters | None) -> tuple[str, list[object]]:
     """Build SQL WHERE clauses and bound params for `files f` metadata filters."""
     clauses = ["f.scan_status = 'indexed'"]
     params: list[object] = []
@@ -139,7 +139,7 @@ def search_keyword(
     if offset < 0:
         raise ValueError("offset must be >= 0")
 
-    where_sql, filter_params = _build_filter_sql(filters)
+    where_sql, filter_params = build_file_filter_sql(filters)
     stripped = query.strip()
 
     # Empty query with active filters browses matching files sorted by modified_at.
