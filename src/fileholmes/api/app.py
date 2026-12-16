@@ -12,6 +12,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from fileholmes import __version__
 from fileholmes.api.deps import DbDep, EmbeddingProviderDep, SettingsDep
+from fileholmes.api.routes_intel import router as intel_router
+from fileholmes.api.routes_search import router as search_router
 from fileholmes.api.schemas import DriveResponse, HealthResponse, ScanRequest, ScanResponse
 from fileholmes.config import Settings, get_settings
 from fileholmes.db import FileRepository, connect_db, initialize_schema
@@ -162,5 +164,8 @@ def create_app(
             fts_chunks_indexed=fts_chunks_indexed,
             embeddings_created=embeddings_created,
         )
+
+    app.include_router(intel_router)
+    app.include_router(search_router)
 
     return app

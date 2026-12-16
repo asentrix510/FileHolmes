@@ -44,3 +44,131 @@ class ScanResponse(BaseModel):
     fts_files_indexed: int = 0
     fts_chunks_indexed: int = 0
     embeddings_created: int = 0
+
+
+class FolderItemResponse(BaseModel):
+    id: int
+    path: str
+    name: str
+    parent_id: int | None
+    last_scanned_at: str
+    direct_file_count: int
+
+
+class FileItemResponse(BaseModel):
+    id: int
+    folder_id: int | None
+    path: str
+    name: str
+    extension: str
+    size_bytes: int
+    mime_type: str | None
+    category: str
+    created_at: str | None
+    modified_at: str
+
+
+class FileListResponse(BaseModel):
+    items: list[FileItemResponse]
+    total_count: int
+    limit: int
+    offset: int
+
+
+class FileDetailResponse(FileItemResponse):
+    sha256: str | None
+    extraction_status: str | None
+    chunk_count: int
+    text_preview: str | None
+
+
+class CategoryStatResponse(BaseModel):
+    category: str
+    file_count: int
+    total_bytes: int
+
+
+class ExtensionStatResponse(BaseModel):
+    extension: str
+    file_count: int
+    total_bytes: int
+
+
+class FileStatResponse(BaseModel):
+    file_id: int
+    path: str
+    name: str
+    category: str
+    size_bytes: int
+    modified_at: str
+
+
+class FolderStatResponse(BaseModel):
+    folder_id: int
+    path: str
+    name: str
+    direct_file_count: int
+    direct_bytes: int
+    subtree_bytes: int
+
+
+class AnalyticsResponse(BaseModel):
+    total_files: int
+    total_folders: int
+    total_bytes: int
+    cached_duplicate_wasted_bytes: int
+    by_category: list[CategoryStatResponse]
+    top_extensions: list[ExtensionStatResponse]
+    largest_files: list[FileStatResponse]
+    oldest_files: list[FileStatResponse]
+    largest_folders: list[FolderStatResponse]
+
+
+class ProjectResponse(BaseModel):
+    root_path: str
+    name: str
+    project_type: str
+    markers: list[str]
+    has_git: bool
+
+
+class DuplicateFileResponse(BaseModel):
+    file_id: int
+    path: str
+    name: str
+    modified_at: str
+
+
+class DuplicateGroupResponse(BaseModel):
+    sha256: str
+    size_bytes: int
+    wasted_bytes: int
+    files: list[DuplicateFileResponse]
+
+
+class DuplicatesResponse(BaseModel):
+    groups: list[DuplicateGroupResponse]
+    total_groups: int
+    total_wasted_bytes: int
+
+
+class SearchHitResponse(BaseModel):
+    file_id: int
+    path: str
+    name: str
+    extension: str
+    category: str
+    size_bytes: int
+    modified_at: str
+    score: float
+    snippet: str | None
+    matched_in: str
+
+
+class SearchResponse(BaseModel):
+    mode: str
+    query: str
+    total_count: int
+    limit: int
+    offset: int
+    hits: list[SearchHitResponse]
