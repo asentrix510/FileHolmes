@@ -18,12 +18,14 @@ from fileholmes.api.schemas import (
     RecommendationStatusRequest,
     RevealPathRequest,
     RevealPathResponse,
+    SafeDeleteRequest,
 )
 from fileholmes.ops import (
     UnsafePathError,
     execute_operation,
     list_operation_history,
     preview_operation,
+    safe_delete_file,
     undo_operation,
     validate_safe_path,
 )
@@ -198,3 +200,32 @@ def reveal_file_location(payload: RevealPathRequest, conn: DbDep) -> RevealPathR
 
     reveal_in_file_manager(resolved)
     return RevealPathResponse(opened=True, path=str(resolved), missing=False)
+
+
+@router.post("/ops/safe-delete", response_model=OperationRecordResponse)
+def safe_delete_endpoint(payload: SafeDeleteRequest, conn: DbDep) -> OperationRecordResponse:
+    """Safely send a file to the Recycle Bin after path and duplicate checks."""
+    allowed_roots = _get_allowed_roots(conn)
+    try:
+        record = safe_delete_file(
+            conn,
+            payload.path,
+            allowed_roots,
+            require_duplicate=payload.require_duplicate,
+        )
+    except UnsafePathError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
+        ) from exc
+
+    return OperationRecordResponse(
+        id=record.id,
+        operation_type=record.operation_type,
+        source_path=record.source_path,
+        destination_path=record.destination_path,
+        status=record.status,
+        created_at=record.created_at,
+        undone_at=record.undone_at,
+    )

@@ -277,3 +277,8 @@ class RevealPathResponse(BaseModel):
     opened: bool
     path: str
     missing: bool = False
+
+
+class SafeDeleteRequest(BaseModel):
+    path: str = Field(..., min_length=1)
+    require_duplicate: bool = True

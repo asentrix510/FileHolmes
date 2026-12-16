@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.wintypes
 import shutil
 import sqlite3
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-OperationType = Literal["move", "rename", "mkdir"]
+from fileholmes.intel.hasher import compute_sha256
+
+OperationType = Literal["move", "rename", "mkdir", "safe_delete"]
 
 _SYSTEM_DIR_NAMES: frozenset[str] = frozenset(
     {
@@ -20,6 +25,18 @@ _SYSTEM_DIR_NAMES: frozenset[str] = frozenset(
         "programdata",
         "$recycle.bin",
         "system volume information",
+    }
+)
+
+_PROTECTED_PROJECT_DIRS: frozenset[str] = frozenset(
+    {
+        ".git",
+        ".venv",
+        "venv",
+        "node_modules",
+        "site-packages",
+        "__pycache__",
+        ".dart_tool",
     }
 )
 
@@ -261,6 +278,8 @@ def undo_operation(
         raise ValueError(f"Operation {operation_id} cannot be undone (status={row['status']})")
 
     op_type: OperationType = str(row["operation_type"])  # type: ignore[assignment]
+    if op_type == "safe_delete":
+        raise ValueError("Files sent to the Recycle Bin must be restored from your Recycle Bin.")
     src = validate_safe_path(str(row["source_path"]), allowed_roots)
 
     if op_type == "mkdir":
@@ -302,3 +321,125 @@ def list_operation_history(conn: sqlite3.Connection, *, limit: int = 50) -> list
         "SELECT * FROM operation_history ORDER BY id DESC LIMIT ?", (limit,)
     ).fetchall()
     return [_row_to_op(r) for r in rows]
+
+
+def send_to_recycle_bin(target: Path) -> None:
+    """Move a single existing file to the OS Recycle Bin / Trash safely."""
+    if sys.platform == "win32":
+        class _SHFILEOPSTRUCTW(ctypes.Structure):
+            _fields_ = [
+                ("hwnd", ctypes.wintypes.HWND),
+                ("wFunc", ctypes.wintypes.UINT),
+                ("pFrom", ctypes.wintypes.LPCWSTR),
+                ("pTo", ctypes.wintypes.LPCWSTR),
+                ("fFlags", ctypes.wintypes.WORD),
+                ("fAnyOperationsAborted", ctypes.wintypes.BOOL),
+                ("hNameMappings", ctypes.wintypes.LPVOID),
+                ("lpszProgressTitle", ctypes.wintypes.LPCWSTR),
+            ]
+
+        fo_delete = 3
+        fof_silent = 0x0004
+        fof_noconfirmation = 0x0010
+        fof_allowundo = 0x0040
+        op = _SHFILEOPSTRUCTW(
+            hwnd=None,
+            wFunc=fo_delete,
+            pFrom=f"{target}\0\0",
+            pTo=None,
+            fFlags=fof_allowundo | fof_noconfirmation | fof_silent,
+            fAnyOperationsAborted=False,
+            hNameMappings=None,
+            lpszProgressTitle=None,
+        )
+        rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+        if rc != 0 or op.fAnyOperationsAborted:
+            raise OSError(f"Windows Recycle Bin transfer failed (code={rc}) for {target}")
+        return
+
+    trash_dir = Path.home() / ".local" / "share" / "Trash" / "files"
+    trash_dir.mkdir(parents=True, exist_ok=True)
+    dest = trash_dir / target.name
+    if dest.exists():
+        dest = trash_dir / f"{target.stem}_{int(datetime.now(tz=UTC).timestamp())}{target.suffix}"
+    shutil.move(str(target), str(dest))
+
+
+def _has_other_duplicate_copy(conn: sqlite3.Connection, src: Path) -> bool:
+    """Return True if at least one other existing indexed copy matches `src` by SHA-256."""
+    row = conn.execute(
+        "SELECT sha256, size FROM files WHERE path = ? AND scan_status = 'indexed'",
+        (str(src),),
+    ).fetchone()
+    if row is None:
+        return False
+
+    sha = str(row["sha256"]) if row["sha256"] else ""
+    if sha:
+        siblings = conn.execute(
+            "SELECT path FROM files WHERE sha256 = ? AND scan_status = 'indexed' AND path != ?",
+            (sha, str(src)),
+        ).fetchall()
+        return any(Path(str(s["path"])).is_file() for s in siblings)
+
+    target_hash = compute_sha256(src)
+    same_size = conn.execute(
+        "SELECT path, sha256 FROM files WHERE size = ? AND scan_status = 'indexed' AND path != ?",
+        (int(row["size"]), str(src)),
+    ).fetchall()
+    for sibling in same_size:
+        sib_path = Path(str(sibling["path"]))
+        if not sib_path.is_file():
+            continue
+        sib_hash = str(sibling["sha256"]) if sibling["sha256"] else compute_sha256(sib_path)
+        if sib_hash == target_hash:
+            return True
+    return False
+
+
+def safe_delete_file(
+    conn: sqlite3.Connection,
+    raw_path: str | Path,
+    allowed_roots: Sequence[Path],
+    *,
+    require_duplicate: bool = True,
+) -> OperationRecord:
+    """Safely send a single file to Recycle Bin after validating path and duplicate guards."""
+    src = validate_safe_path(raw_path, allowed_roots, allow_root_itself=False)
+
+    if any(part.lower() in _PROTECTED_PROJECT_DIRS for part in src.parts):
+        raise UnsafePathError(
+            f"Safe delete refuses files inside protected code/VCS directories: {src}"
+        )
+    if not src.exists():
+        raise UnsafePathError(f"File does not exist on disk: {src}")
+    if not src.is_file():
+        raise UnsafePathError(f"Safe delete only supports individual files, not folders: {src}")
+
+    if require_duplicate:
+        if not _has_other_duplicate_copy(conn, src):
+            raise UnsafePathError(
+                f"Refused safe delete: no other existing duplicate copy remains for {src.name}"
+            )
+
+    send_to_recycle_bin(src)
+    now_iso = datetime.now(tz=UTC).isoformat()
+    with conn:
+        conn.execute(
+            "UPDATE files SET scan_status = 'deleted' WHERE path = ?",
+            (str(src),),
+        )
+        cur = conn.execute(
+            """
+            INSERT INTO operation_history (
+                operation_type, source_path, destination_path, status, created_at
+            ) VALUES (?, ?, ?, 'executed', ?)
+            """,
+            ("safe_delete", str(src), "Recycle Bin", now_iso),
+        )
+        op_id = int(cur.lastrowid)
+        rec_row = conn.execute(
+            "SELECT * FROM operation_history WHERE id = ?", (op_id,)
+        ).fetchone()
+    assert rec_row is not None
+    return _row_to_op(rec_row)

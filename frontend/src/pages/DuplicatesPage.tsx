@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
+import { SafeDeleteButton } from "../components/SafeDeleteButton";
 import type { DuplicatesResponse } from "../api/types";
 import { formatBytes } from "../utils/format";
 
@@ -67,6 +68,29 @@ export function DuplicatesPage() {
     } catch {
       setNotice(`Copy failed — path: ${path}`);
     }
+  };
+
+  const handleSafeDeleted = (deletedPath: string) => {
+    setNotice(`Moved to Recycle Bin: ${deletedPath}`);
+    setData((prev) => {
+      if (!prev) return prev;
+      const updatedGroups = prev.groups
+        .map((g) => {
+          const remaining = g.files.filter((f) => f.path !== deletedPath);
+          if (remaining.length < 2) return null;
+          return {
+            ...g,
+            files: remaining,
+            wasted_bytes: g.size_bytes * (remaining.length - 1),
+          };
+        })
+        .filter((g): g is NonNullable<typeof g> => g !== null);
+      return {
+        groups: updatedGroups,
+        total_groups: updatedGroups.length,
+        total_wasted_bytes: updatedGroups.reduce((sum, g) => sum + g.wasted_bytes, 0),
+      };
+    });
   };
 
   if (error) return <p className="text-rose-400">{error}</p>;
@@ -159,6 +183,12 @@ export function DuplicatesPage() {
                       >
                         {copiedId === f.file_id ? "Copied" : "Copy Path"}
                       </button>
+                      <SafeDeleteButton
+                        path={f.path}
+                        requireDuplicate={true}
+                        onDeleted={handleSafeDeleted}
+                        onError={(msg) => setNotice(msg)}
+                      />
                     </div>
                   </li>
                 ))}

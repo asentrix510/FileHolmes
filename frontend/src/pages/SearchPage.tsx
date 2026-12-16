@@ -1,5 +1,6 @@
 import { FormEvent, useState } from "react";
 import { api } from "../api/client";
+import { SafeDeleteButton } from "../components/SafeDeleteButton";
 import type { SearchHit } from "../api/types";
 import { formatBytes } from "../utils/format";
 
@@ -92,10 +93,19 @@ export function SearchPage() {
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="font-medium text-sky-300">{h.name}</div>
-              <div className="flex gap-2 text-xs text-slate-400">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
                 <span className="rounded bg-slate-800 px-2 py-0.5">{h.category}</span>
                 <span className="rounded bg-slate-800 px-2 py-0.5">{h.matched_in}</span>
                 <span>{formatBytes(h.size_bytes)}</span>
+                <SafeDeleteButton
+                  path={h.path}
+                  requireDuplicate={false}
+                  onDeleted={(deletedPath) => {
+                    setHits((prev) => prev.filter((item) => item.path !== deletedPath));
+                    setTotal((prev) => (prev === null ? null : Math.max(0, prev - 1)));
+                  }}
+                  onError={(msg) => setError(msg)}
+                />
               </div>
             </div>
             <div className="mt-1 break-all text-xs text-slate-400">{h.path}</div>

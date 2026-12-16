@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, Folder } from "lucide-react";
 import { api } from "../api/client";
+import { SafeDeleteButton } from "../components/SafeDeleteButton";
 import type { FileDetail, FileItem, FolderItem } from "../api/types";
 import { formatBytes, formatDate } from "../utils/format";
 
@@ -147,6 +148,19 @@ export function ExplorerPage() {
               <div>Modified: {formatDate(selected.modified_at)}</div>
               <div>Extraction: {selected.extraction_status ?? "not run"}</div>
               <div>Chunks: {selected.chunk_count}</div>
+              <div className="pt-2">
+                <SafeDeleteButton
+                  path={selected.path}
+                  requireDuplicate={false}
+                  onDeleted={(deletedPath) => {
+                    setFiles((prev) => prev.filter((item) => item.path !== deletedPath));
+                    setTotalFiles((prev) => Math.max(0, prev - 1));
+                    setSelected(null);
+                    setError(null);
+                  }}
+                  onError={(msg) => setError(msg)}
+                />
+              </div>
               {selected.text_preview && (
                 <pre className="mt-3 max-h-60 overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-2 text-slate-300">
                   {selected.text_preview}

@@ -174,3 +174,62 @@ def test_reveal_path_validates_opens_and_marks_missing(
 
         dups_after = client.get("/api/duplicates").json()
         assert dups_after["total_groups"] == 0
+
+
+def test_safe_delete_enforces_guards_and_duplicate_safety(tmp_path: Path, monkeypatch) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    dup1 = workspace / "dup_a.bin"
+    dup2 = workspace / "dup_b.bin"
+    dup1.write_bytes(b"duplicate-bytes")
+    dup2.write_bytes(b"duplicate-bytes")
+    solo = workspace / "solo.txt"
+    solo.write_text("only copy", encoding="utf-8")
+    git_dir = workspace / ".git"
+    git_dir.mkdir()
+    git_cfg = git_dir / "config"
+    git_cfg.write_text("core", encoding="utf-8")
+
+    trashed: list[Path] = []
+
+    def fake_recycle(target: Path) -> None:
+        trashed.append(target)
+        target.unlink()
+
+    monkeypatch.setattr("fileholmes.ops.safe_ops.send_to_recycle_bin", fake_recycle)
+
+    app = create_app(Settings(data_dir=tmp_path / "app"), enable_file_logging=False)
+    with TestClient(app) as client:
+        assert client.post("/api/scan", json={"roots": [str(workspace)]}).status_code == 200
+
+        # Protected .git path is blocked even if scanned.
+        bad_git = client.post(
+            "/api/ops/safe-delete",
+            json={"path": str(git_cfg), "require_duplicate": False},
+        )
+        assert bad_git.status_code == 400
+
+        # First duplicate deletes cleanly when another copy exists.
+        del1 = client.post(
+            "/api/ops/safe-delete",
+            json={"path": str(dup1), "require_duplicate": True},
+        )
+        assert del1.status_code == 200
+        assert del1.json()["operation_type"] == "safe_delete"
+        assert trashed == [dup1.resolve()]
+
+        # Last remaining copy cannot be deleted when require_duplicate=True.
+        del_last = client.post(
+            "/api/ops/safe-delete",
+            json={"path": str(dup2), "require_duplicate": True},
+        )
+        assert del_last.status_code == 400
+        assert "no other existing duplicate" in del_last.json()["detail"].lower()
+
+        # Solo file succeeds when require_duplicate=False (Explorer/Search mode).
+        del_solo = client.post(
+            "/api/ops/safe-delete",
+            json={"path": str(solo), "require_duplicate": False},
+        )
+        assert del_solo.status_code == 200
+        assert solo.resolve() in trashed

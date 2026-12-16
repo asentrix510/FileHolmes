@@ -153,4 +153,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ path }),
     }),
+  safeDelete: (path: string, requireDuplicate = true) =>
+    requestJson<OperationRecord>("/api/ops/safe-delete", {
+      method: "POST",
+      body: JSON.stringify({ path, require_duplicate: requireDuplicate }),
+    }),
 };
