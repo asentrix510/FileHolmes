@@ -51,6 +51,8 @@ def search_hybrid(
     keyword_weight: float = 1.0,
     semantic_weight: float = 1.0,
     min_similarity: float = 0.15,
+    require_all_keywords: bool = True,
+    strip_stopwords: bool = False,
 ) -> HybridSearchResult:
     """Fuse keyword (BM25) and semantic (cosine) rankings using Reciprocal Rank Fusion.
 
@@ -65,7 +67,15 @@ def search_hybrid(
         raise ValueError("rrf_k must be positive")
 
     candidate_pool = max(100, (offset + limit) * 3)
-    kw_res = search_keyword(conn, query, filters=filters, limit=candidate_pool, offset=0)
+    kw_res = search_keyword(
+        conn,
+        query,
+        filters=filters,
+        limit=candidate_pool,
+        offset=0,
+        require_all=require_all_keywords,
+        strip_stopwords=strip_stopwords,
+    )
 
     sem_hits = ()
     if provider is not None and query.strip():

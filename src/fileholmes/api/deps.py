@@ -1,4 +1,4 @@
-"""FastAPI dependency providers for settings, SQLite connections, and embeddings."""
+"""FastAPI dependency providers for settings, SQLite connections, embeddings, and LLM."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from fastapi import Depends, Request
 
 from fileholmes.config import Settings, get_settings
 from fileholmes.db import connect_db
+from fileholmes.llm import LLMProvider, OllamaClient
 from fileholmes.search import EmbeddingProvider, SentenceTransformerProvider
 
 
@@ -40,5 +41,19 @@ def get_embedding_provider(request: Request) -> EmbeddingProvider:
     return provider
 
 
+def get_llm_provider(request: Request, settings: SettingsDep) -> LLMProvider:
+    """Return shared OllamaClient or injected LLMProvider from `app.state`."""
+    provider = getattr(request.app.state, "llm_provider", None)
+    if provider is None:
+        provider = OllamaClient(
+            base_url=settings.ollama_base_url,
+            model=settings.ollama_model,
+            timeout_seconds=settings.ollama_timeout_seconds,
+        )
+        request.app.state.llm_provider = provider
+    return provider
+
+
 DbDep = Annotated[sqlite3.Connection, Depends(get_db)]
 EmbeddingProviderDep = Annotated[EmbeddingProvider, Depends(get_embedding_provider)]
+LLMProviderDep = Annotated[LLMProvider, Depends(get_llm_provider)]

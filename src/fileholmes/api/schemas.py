@@ -172,3 +172,85 @@ class SearchResponse(BaseModel):
     limit: int
     offset: int
     hits: list[SearchHitResponse]
+
+
+class AssistantChatRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=2000)
+    top_k: int = Field(default=5, ge=1, le=20)
+    category: str | None = None
+    extension: str | None = None
+
+
+class CitationResponse(BaseModel):
+    source_index: int
+    file_id: int
+    path: str
+    name: str
+    category: str
+    excerpt: str
+    score: float
+
+
+class AssistantChatResponse(BaseModel):
+    answer: str
+    citations: list[CitationResponse]
+    unverified_warnings: list[str]
+    model: str
+    used_fallback: bool
+    llm_available: bool
+
+
+class AssistantStatusResponse(BaseModel):
+    available: bool
+    model: str
+    installed_models: list[str]
+
+
+class ContextualClassificationResponse(BaseModel):
+    file_id: int
+    topic: str
+    confidence: float
+    reason: str
+    used_llm: bool
+
+
+class RecommendationResponse(BaseModel):
+    id: int
+    recommendation_type: str
+    target_path: str
+    description: str
+    reason: str
+    confidence: float
+    risks: str
+    affected_paths: list[str]
+    status: str
+    created_at: str
+
+
+class RecommendationStatusRequest(BaseModel):
+    status: str = Field(..., pattern="^(pending|accepted|dismissed)$")
+
+
+class OperationRequest(BaseModel):
+    operation_type: str = Field(..., pattern="^(move|rename|mkdir)$")
+    source_path: str = Field(..., min_length=1)
+    destination_path: str | None = None
+
+
+class OperationPreviewResponse(BaseModel):
+    operation_type: str
+    source_path: str
+    destination_path: str | None
+    valid: bool
+    summary: str
+    error: str | None = None
+
+
+class OperationRecordResponse(BaseModel):
+    id: int
+    operation_type: str
+    source_path: str
+    destination_path: str | None
+    status: str
+    created_at: str
+    undone_at: str | None

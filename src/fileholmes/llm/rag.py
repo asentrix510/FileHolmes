@@ -82,6 +82,8 @@ def build_rag_context(
         filters=filters,
         limit=top_k,
         offset=0,
+        require_all_keywords=False,
+        strip_stopwords=True,
     )
 
     sources: list[RetrievedSource] = []

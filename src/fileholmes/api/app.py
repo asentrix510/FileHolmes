@@ -12,12 +12,15 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from fileholmes import __version__
 from fileholmes.api.deps import DbDep, EmbeddingProviderDep, SettingsDep
+from fileholmes.api.routes_assistant import router as assistant_router
 from fileholmes.api.routes_intel import router as intel_router
+from fileholmes.api.routes_ops import router as ops_router
 from fileholmes.api.routes_search import router as search_router
 from fileholmes.api.schemas import DriveResponse, HealthResponse, ScanRequest, ScanResponse
 from fileholmes.config import Settings, get_settings
 from fileholmes.db import FileRepository, connect_db, initialize_schema
 from fileholmes.extract import ingest_documents
+from fileholmes.llm import LLMProvider, OllamaClient
 from fileholmes.logging_config import configure_logging
 from fileholmes.scanner import discover_drives, scan_and_index
 from fileholmes.search import (
@@ -39,6 +42,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     embedding_provider: EmbeddingProvider | None = None,
+    llm_provider: LLMProvider | None = None,
     enable_file_logging: bool = True,
 ) -> FastAPI:
     """Create and configure the FileHolmes FastAPI application."""
@@ -49,6 +53,11 @@ def create_app(
         configure_logging(active_settings, enable_file_logging=enable_file_logging)
         app.state.settings = active_settings
         app.state.embedding_provider = embedding_provider or SentenceTransformerProvider()
+        app.state.llm_provider = llm_provider or OllamaClient(
+            base_url=active_settings.ollama_base_url,
+            model=active_settings.ollama_model,
+            timeout_seconds=active_settings.ollama_timeout_seconds,
+        )
 
         init_conn = connect_db(active_settings.resolved_db_path)
         try:
@@ -167,5 +176,7 @@ def create_app(
 
     app.include_router(intel_router)
     app.include_router(search_router)
+    app.include_router(assistant_router)
+    app.include_router(ops_router)
 
     return app

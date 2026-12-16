@@ -9,6 +9,48 @@ from dataclasses import dataclass
 from pathlib import Path
 
 _TOKEN_RE = re.compile(r"[^\W_]+", flags=re.UNICODE)
+_STOP_WORDS: frozenset[str] = frozenset(
+    {
+        "a",
+        "about",
+        "an",
+        "and",
+        "are",
+        "can",
+        "did",
+        "do",
+        "does",
+        "explain",
+        "find",
+        "for",
+        "how",
+        "in",
+        "is",
+        "it",
+        "its",
+        "me",
+        "my",
+        "of",
+        "on",
+        "or",
+        "please",
+        "show",
+        "tell",
+        "that",
+        "the",
+        "this",
+        "to",
+        "was",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "why",
+        "with",
+        "work",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,19 +92,30 @@ class KeywordSearchResult:
     offset: int
 
 
-def build_fts_query(raw_query: str, *, prefix_last: bool = True) -> str | None:
+def build_fts_query(
+    raw_query: str,
+    *,
+    prefix_last: bool = True,
+    require_all: bool = True,
+    strip_stopwords: bool = False,
+) -> str | None:
     """Convert raw user text into a safe FTS5 MATCH query without syntax errors.
 
     Quotes each alphanumeric token so characters like `-`, `:`, `+`, or `C++`
     never trigger FTS5 operator syntax errors.
     """
     tokens = _TOKEN_RE.findall(raw_query)
+    if strip_stopwords:
+        filtered = [tok for tok in tokens if tok.lower() not in _STOP_WORDS]
+        if filtered:
+            tokens = filtered
     if not tokens:
         return None
     parts = [f'"{tok}"' for tok in tokens]
     if prefix_last and len(parts[-1]) >= 4:  # at least 2 chars inside quotes
         parts[-1] = f"{parts[-1]}*"
-    return " ".join(parts)
+    separator = " " if require_all else " OR "
+    return separator.join(parts)
 
 
 def build_file_filter_sql(filters: SearchFilters | None) -> tuple[str, list[object]]:
@@ -132,6 +185,8 @@ def search_keyword(
     filters: SearchFilters | None = None,
     limit: int = 20,
     offset: int = 0,
+    require_all: bool = True,
+    strip_stopwords: bool = False,
 ) -> KeywordSearchResult:
     """Search filenames, metadata, and chunk contents using SQLite FTS5 BM25 ranking."""
     if limit <= 0:
@@ -181,7 +236,11 @@ def search_keyword(
         )
         return KeywordSearchResult(hits=hits, total_count=total, limit=limit, offset=offset)
 
-    fts_query = build_fts_query(stripped)
+    fts_query = build_fts_query(
+        stripped,
+        require_all=require_all,
+        strip_stopwords=strip_stopwords,
+    )
     if fts_query is None:
         return KeywordSearchResult(hits=(), total_count=0, limit=limit, offset=offset)
 
