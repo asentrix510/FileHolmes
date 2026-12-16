@@ -46,6 +46,17 @@ class ScanResponse(BaseModel):
     embeddings_created: int = 0
 
 
+class ScanJobStatusResponse(BaseModel):
+    status: str
+    phase: str
+    roots: list[str]
+    folders_scanned: int
+    files_indexed: int
+    errors_count: int
+    result: ScanResponse | None = None
+    error: str | None = None
+
+
 class FolderItemResponse(BaseModel):
     id: int
     path: str

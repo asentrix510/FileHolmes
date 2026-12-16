@@ -12,6 +12,7 @@ import type {
   OperationRecord,
   ProjectInfo,
   Recommendation,
+  ScanJobStatus,
   ScanRequest,
   ScanResponse,
   SearchResponse,
@@ -53,6 +54,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  startScan: (payload: ScanRequest) =>
+    requestJson<ScanJobStatus>("/api/scan/start", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  scanStatus: () => requestJson<ScanJobStatus>("/api/scan/status"),
   folders: (parentId?: number | null) => {
     const qs = parentId != null ? `?parent_id=${parentId}` : "";
     return requestJson<FolderItem[]>(`/api/folders${qs}`);

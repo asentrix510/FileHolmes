@@ -75,3 +75,28 @@ def test_connect_db_supports_cross_thread_close_for_fastapi_threadpool(tmp_path:
     assert conn.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 0
     with ThreadPoolExecutor(1) as pool:
         pool.submit(conn.close).result()
+
+
+def test_background_scan_start_and_status_polling(tmp_path: Path) -> None:
+    import time
+
+    workspace = tmp_path / "drive_sim"
+    workspace.mkdir()
+    (workspace / "hello.txt").write_text("Background C drive scan test", encoding="utf-8")
+
+    app = create_app(Settings(data_dir=tmp_path / "app"), enable_file_logging=False)
+    with TestClient(app) as client:
+        start = client.post("/api/scan/start", json={"roots": [str(workspace)]})
+        assert start.status_code == 200
+        assert start.json()["status"] in ("running", "completed")
+
+        final = start.json()
+        for _ in range(50):
+            final = client.get("/api/scan/status").json()
+            if final["status"] in ("completed", "failed"):
+                break
+            time.sleep(0.05)
+
+        assert final["status"] == "completed"
+        assert final["result"]["files_added"] == 1
+        assert final["result"]["chunks_created"] == 1

@@ -39,6 +39,17 @@ export interface ScanResponse {
   embeddings_created: number;
 }
 
+export interface ScanJobStatus {
+  status: "idle" | "running" | "completed" | "failed";
+  phase: string;
+  roots: string[];
+  folders_scanned: number;
+  files_indexed: number;
+  errors_count: number;
+  result: ScanResponse | null;
+  error: string | null;
+}
+
 export interface FolderItem {
   id: number;
   path: string;

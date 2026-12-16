@@ -17,6 +17,14 @@ DEFAULT_EXCLUDED_DIRS: tuple[str, ...] = (
     "System Volume Information",
     "Recovery",
     "PerfLogs",
+    "$WinREAgent",
+    "MSOCache",
+    "Config.Msi",
+    # OS & browser temporary/cache directories
+    "Temp",
+    "Cache",
+    "Code Cache",
+    "GPUCache",
     # Heavy VCS / build / virtual-env caches
     ".git",
     ".venv",

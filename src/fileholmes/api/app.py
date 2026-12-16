@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 
 from fileholmes import __version__
@@ -16,7 +16,14 @@ from fileholmes.api.routes_assistant import router as assistant_router
 from fileholmes.api.routes_intel import router as intel_router
 from fileholmes.api.routes_ops import router as ops_router
 from fileholmes.api.routes_search import router as search_router
-from fileholmes.api.schemas import DriveResponse, HealthResponse, ScanRequest, ScanResponse
+from fileholmes.api.scan_jobs import ScanJobManager
+from fileholmes.api.schemas import (
+    DriveResponse,
+    HealthResponse,
+    ScanJobStatusResponse,
+    ScanRequest,
+    ScanResponse,
+)
 from fileholmes.config import Settings, get_settings
 from fileholmes.db import FileRepository, connect_db, initialize_schema
 from fileholmes.extract import ingest_documents
@@ -53,6 +60,7 @@ def create_app(
         configure_logging(active_settings, enable_file_logging=enable_file_logging)
         app.state.settings = active_settings
         app.state.embedding_provider = embedding_provider or SentenceTransformerProvider()
+        app.state.scan_jobs = ScanJobManager()
         app.state.llm_provider = llm_provider or OllamaClient(
             base_url=active_settings.ollama_base_url,
             model=active_settings.ollama_model,
@@ -172,6 +180,55 @@ def create_app(
             fts_files_indexed=fts_files_indexed,
             fts_chunks_indexed=fts_chunks_indexed,
             embeddings_created=embeddings_created,
+        )
+
+    @app.post("/api/scan/start", response_model=ScanJobStatusResponse, tags=["scanner"])
+    def start_background_scan(
+        payload: ScanRequest,
+        request: Request,
+        app_settings: SettingsDep,
+        provider: EmbeddingProviderDep,
+    ) -> ScanJobStatusResponse:
+        resolved_roots: list[Path] = []
+        for raw_root in payload.roots:
+            root_path = Path(raw_root).expanduser().resolve()
+            if not root_path.exists() or not root_path.is_dir():
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Scan root does not exist or is not a directory: {raw_root}",
+                )
+            resolved_roots.append(root_path)
+
+        manager: ScanJobManager = request.app.state.scan_jobs
+        try:
+            snap = manager.start(resolved_roots, payload, app_settings, provider)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+        return ScanJobStatusResponse(
+            status=snap.status,
+            phase=snap.phase,
+            roots=list(snap.roots),
+            folders_scanned=snap.folders_scanned,
+            files_indexed=snap.files_indexed,
+            errors_count=snap.errors_count,
+            result=snap.result,
+            error=snap.error,
+        )
+
+    @app.get("/api/scan/status", response_model=ScanJobStatusResponse, tags=["scanner"])
+    def get_scan_status(request: Request) -> ScanJobStatusResponse:
+        manager: ScanJobManager = request.app.state.scan_jobs
+        snap = manager.get_status()
+        return ScanJobStatusResponse(
+            status=snap.status,
+            phase=snap.phase,
+            roots=list(snap.roots),
+            folders_scanned=snap.folders_scanned,
+            files_indexed=snap.files_indexed,
+            errors_count=snap.errors_count,
+            result=snap.result,
+            error=snap.error,
         )
 
     app.include_router(intel_router)
