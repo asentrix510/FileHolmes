@@ -57,6 +57,21 @@ CREATE TABLE IF NOT EXISTS document_chunks (
 
 CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(extraction_status);
 CREATE INDEX IF NOT EXISTS idx_chunks_document_id ON document_chunks(document_id);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(
+    name,
+    extension,
+    path,
+    category,
+    indexed_at UNINDEXED,
+    tokenize='unicode61 remove_diacritics 2'
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+    file_id UNINDEXED,
+    content,
+    tokenize='unicode61 remove_diacritics 2'
+);
 """
 
 
