@@ -1,4 +1,4 @@
-"""Non-blocking background scan job manager with live progress state."""
+"""Non-blocking background scan job manager with live progress state and cancellation."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from fileholmes.search import EmbeddingProvider, index_chunk_embeddings, sync_ft
 
 logger = logging.getLogger("fileholmes.api.scan_jobs")
 
-JobStatus = Literal["idle", "running", "completed", "failed"]
+JobStatus = Literal["idle", "running", "completed", "cancelled", "failed"]
 JobPhase = Literal["idle", "scanning", "extracting", "syncing_fts", "embedding", "done"]
 
 
@@ -31,6 +31,8 @@ class ScanJobSnapshot:
     folders_scanned: int = 0
     files_indexed: int = 0
     errors_count: int = 0
+    documents_processed: int = 0
+    documents_total: int = 0
     result: ScanResponse | None = None
     error: str | None = None
 
@@ -41,6 +43,7 @@ class ScanJobManager:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._state = ScanJobSnapshot()
+        self._cancel_event = threading.Event()
 
     def get_status(self) -> ScanJobSnapshot:
         with self._lock:
@@ -51,9 +54,16 @@ class ScanJobManager:
                 folders_scanned=self._state.folders_scanned,
                 files_indexed=self._state.files_indexed,
                 errors_count=self._state.errors_count,
+                documents_processed=self._state.documents_processed,
+                documents_total=self._state.documents_total,
                 result=self._state.result,
                 error=self._state.error,
             )
+
+    def request_cancel(self) -> ScanJobSnapshot:
+        """Signal any active background scan job to stop cleanly."""
+        self._cancel_event.set()
+        return self.get_status()
 
     def start(
         self,
@@ -66,6 +76,7 @@ class ScanJobManager:
         with self._lock:
             if self._state.status == "running":
                 raise RuntimeError("A scan job is already running.")
+            self._cancel_event.clear()
             self._state = ScanJobSnapshot(
                 status="running",
                 phase="scanning",
@@ -89,29 +100,44 @@ class ScanJobManager:
     ) -> None:
         conn = connect_db(settings.resolved_db_path)
         try:
-            def on_progress(prog: ScanProgress) -> None:
+            def on_scan_progress(prog: ScanProgress) -> None:
                 with self._lock:
                     self._state.folders_scanned = prog.folders_scanned
                     self._state.files_indexed = prog.files_indexed
                     self._state.errors_count = prog.errors_count
 
+            def on_extract_progress(done: int, total: int) -> None:
+                with self._lock:
+                    self._state.documents_processed = done
+                    self._state.documents_total = total
+
             repo = FileRepository(conn)
-            scan_summary = scan_and_index(roots, settings, repo, progress_callback=on_progress)
+            scan_summary = scan_and_index(
+                roots,
+                settings,
+                repo,
+                progress_callback=on_scan_progress,
+                cancel_event=self._cancel_event,
+            )
 
             docs_processed = 0
             docs_extracted = 0
             chunks_created = 0
-            if payload.extract_documents:
+            if payload.extract_documents and not self._cancel_event.is_set():
                 with self._lock:
                     self._state.phase = "extracting"
-                ingest_summary = ingest_documents(conn)
+                ingest_summary = ingest_documents(
+                    conn,
+                    progress_callback=on_extract_progress,
+                    cancel_event=self._cancel_event,
+                )
                 docs_processed = ingest_summary.processed
                 docs_extracted = ingest_summary.extracted
                 chunks_created = ingest_summary.chunks_created
 
             fts_files_indexed = 0
             fts_chunks_indexed = 0
-            if payload.sync_fts:
+            if payload.sync_fts and not self._cancel_event.is_set():
                 with self._lock:
                     self._state.phase = "syncing_fts"
                 fts_summary = sync_fts_index(conn)
@@ -119,7 +145,7 @@ class ScanJobManager:
                 fts_chunks_indexed = fts_summary.chunks_indexed
 
             embeddings_created = 0
-            if payload.generate_embeddings:
+            if payload.generate_embeddings and not self._cancel_event.is_set():
                 with self._lock:
                     self._state.phase = "embedding"
                 emb_summary = index_chunk_embeddings(conn, provider)
@@ -142,11 +168,12 @@ class ScanJobManager:
                 embeddings_created=embeddings_created,
             )
             with self._lock:
-                self._state.status = "completed"
+                self._state.status = "cancelled" if self._cancel_event.is_set() else "completed"
                 self._state.phase = "done"
                 self._state.folders_scanned = scan_summary.folders_scanned
                 self._state.files_indexed = scan_summary.files_indexed
                 self._state.errors_count = scan_summary.errors_count
+                self._state.documents_processed = docs_processed
                 self._state.result = result
         except Exception as exc:
             logger.exception("Background scan job failed")

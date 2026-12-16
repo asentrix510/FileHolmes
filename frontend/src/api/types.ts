@@ -40,12 +40,14 @@ export interface ScanResponse {
 }
 
 export interface ScanJobStatus {
-  status: "idle" | "running" | "completed" | "failed";
+  status: "idle" | "running" | "completed" | "cancelled" | "failed";
   phase: string;
   roots: string[];
   folders_scanned: number;
   files_indexed: number;
   errors_count: number;
+  documents_processed: number;
+  documents_total: number;
   result: ScanResponse | null;
   error: string | null;
 }

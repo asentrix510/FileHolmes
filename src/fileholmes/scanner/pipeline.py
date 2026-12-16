@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -54,6 +55,7 @@ def scan_and_index(
     settings: Settings,
     repository: FileRepository,
     progress_callback: Callable[[ScanProgress], None] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> ScanSummary:
     """Incrementally traverse `roots`, skipping unchanged files and marking deleted ones."""
     start = time.perf_counter()
@@ -85,6 +87,8 @@ def scan_and_index(
             )
 
     for event in walk_roots(roots, settings):
+        if cancel_event is not None and cancel_event.is_set():
+            break
         if isinstance(event, DiscoveredFolder):
             folder_batch.append(event)
             summary.folders_scanned += 1
@@ -119,17 +123,18 @@ def scan_and_index(
 
     flush_batches()
 
-    # Mark previously indexed files missing from this scan as deleted (unless inside errored dirs).
-    errored_prefixes = tuple(errored_dirs)
-    deleted_paths = [
-        path
-        for path, (_, _, status) in existing_snapshot.items()
-        if status == "indexed"
-        and path not in seen_paths
-        and not _is_under_errored_dir(path, errored_prefixes)
-    ]
-    if deleted_paths:
-        summary.files_deleted = repository.mark_files_deleted(deleted_paths)
+    # Only mark deletions if the scan completed without cancellation.
+    if cancel_event is None or not cancel_event.is_set():
+        errored_prefixes = tuple(errored_dirs)
+        deleted_paths = [
+            path
+            for path, (_, _, status) in existing_snapshot.items()
+            if status == "indexed"
+            and path not in seen_paths
+            and not _is_under_errored_dir(path, errored_prefixes)
+        ]
+        if deleted_paths:
+            summary.files_deleted = repository.mark_files_deleted(deleted_paths)
 
     summary.duration_seconds = time.perf_counter() - start
     return summary

@@ -60,6 +60,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   scanStatus: () => requestJson<ScanJobStatus>("/api/scan/status"),
+  stopScan: () => requestJson<ScanJobStatus>("/api/scan/stop", { method: "POST" }),
   folders: (parentId?: number | null) => {
     const qs = parentId != null ? `?parent_id=${parentId}` : "";
     return requestJson<FolderItem[]>(`/api/folders${qs}`);

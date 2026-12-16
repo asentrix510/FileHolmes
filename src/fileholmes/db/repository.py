@@ -14,11 +14,12 @@ if TYPE_CHECKING:
     from fileholmes.scanner.walker import DiscoveredFolder
 
 _UPSERT_FOLDER_SQL = """
-INSERT INTO folders (path, name, parent_id, last_scanned_at)
-VALUES (?, ?, ?, ?)
+INSERT INTO folders (path, name, parent_id, has_git, last_scanned_at)
+VALUES (?, ?, ?, ?, ?)
 ON CONFLICT(path) DO UPDATE SET
     name = excluded.name,
     parent_id = excluded.parent_id,
+    has_git = excluded.has_git,
     last_scanned_at = excluded.last_scanned_at
 """
 
@@ -79,8 +80,10 @@ class FileRepository:
                 path_str = str(folder.path)
                 parent_str = str(folder.parent_path) if folder.parent_path is not None else None
                 parent_id = self._resolve_folder_id(parent_str)
-                self._conn.execute(_UPSERT_FOLDER_SQL, (path_str, folder.name, parent_id, ts))
-                # Fetch id once so child folders and files can link without extra lookups.
+                self._conn.execute(
+                    _UPSERT_FOLDER_SQL,
+                    (path_str, folder.name, parent_id, 1 if folder.has_git else 0, ts),
+                )
                 row = self._conn.execute(
                     "SELECT id FROM folders WHERE path = ?", (path_str,)
                 ).fetchone()

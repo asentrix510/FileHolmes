@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,6 +37,9 @@ def ingest_documents(
     registry: ExtractorRegistry | None = None,
     max_chars: int = 1000,
     overlap_chars: int = 150,
+    batch_size: int = 50,
+    progress_callback: Callable[[int, int], None] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> IngestionSummary:
     """Extract text and build chunks only for new or modified indexed files."""
     active_registry = registry or create_default_registry()
@@ -61,9 +66,64 @@ def ingest_documents(
         """
     ).fetchall()
 
+    total_pending = len(pending_rows)
+    if total_pending == 0:
+        return summary
+
     now_iso = datetime.now(tz=UTC).isoformat()
+    pending_writes: list[tuple[int, ExtractionResult, str, list]] = []
+
+    def flush_writes() -> None:
+        if not pending_writes:
+            return
+        with conn:
+            for file_id, result, modified_at, chunks in pending_writes:
+                conn.execute(
+                    """
+                    INSERT INTO documents (
+                        file_id, extracted_text, extraction_status, error_message,
+                        source_modified_at, extracted_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(file_id) DO UPDATE SET
+                        extracted_text = excluded.extracted_text,
+                        extraction_status = excluded.extraction_status,
+                        error_message = excluded.error_message,
+                        source_modified_at = excluded.source_modified_at,
+                        extracted_at = excluded.extracted_at
+                    """,
+                    (
+                        file_id,
+                        result.text if result.status == "extracted" else None,
+                        result.status,
+                        result.error_message,
+                        modified_at,
+                        now_iso,
+                    ),
+                )
+                doc_id = int(
+                    conn.execute(
+                        "SELECT id FROM documents WHERE file_id = ?", (file_id,)
+                    ).fetchone()["id"]
+                )
+                conn.execute("DELETE FROM document_chunks WHERE document_id = ?", (doc_id,))
+                if chunks:
+                    conn.executemany(
+                        """
+                        INSERT INTO document_chunks (document_id, chunk_index, content, token_count)
+                        VALUES (?, ?, ?, ?)
+                        """,
+                        [(doc_id, c.chunk_index, c.content, c.token_count) for c in chunks],
+                    )
+                    summary.chunks_created += len(chunks)
+        pending_writes.clear()
+        if progress_callback is not None:
+            progress_callback(summary.processed, total_pending)
 
     for row in pending_rows:
+        if cancel_event is not None and cancel_event.is_set():
+            break
+
         file_id = int(row["file_id"])
         file_path = Path(str(row["path"]))
         modified_at = str(row["modified_at"])
@@ -91,45 +151,9 @@ def ingest_documents(
             if result.status == "extracted"
             else []
         )
+        pending_writes.append((file_id, result, modified_at, chunks))
+        if len(pending_writes) >= batch_size:
+            flush_writes()
 
-        with conn:
-            conn.execute(
-                """
-                INSERT INTO documents (
-                    file_id, extracted_text, extraction_status, error_message,
-                    source_modified_at, extracted_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(file_id) DO UPDATE SET
-                    extracted_text = excluded.extracted_text,
-                    extraction_status = excluded.extraction_status,
-                    error_message = excluded.error_message,
-                    source_modified_at = excluded.source_modified_at,
-                    extracted_at = excluded.extracted_at
-                """,
-                (
-                    file_id,
-                    result.text if result.status == "extracted" else None,
-                    result.status,
-                    result.error_message,
-                    modified_at,
-                    now_iso,
-                ),
-            )
-            doc_id = int(
-                conn.execute(
-                    "SELECT id FROM documents WHERE file_id = ?", (file_id,)
-                ).fetchone()["id"]
-            )
-            conn.execute("DELETE FROM document_chunks WHERE document_id = ?", (doc_id,))
-            if chunks:
-                conn.executemany(
-                    """
-                    INSERT INTO document_chunks (document_id, chunk_index, content, token_count)
-                    VALUES (?, ?, ?, ?)
-                    """,
-                    [(doc_id, c.chunk_index, c.content, c.token_count) for c in chunks],
-                )
-                summary.chunks_created += len(chunks)
-
+    flush_writes()
     return summary

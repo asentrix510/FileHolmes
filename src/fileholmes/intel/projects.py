@@ -33,14 +33,14 @@ class DetectedProject:
 def detect_projects(
     conn: sqlite3.Connection, *, check_git_dir: bool = True
 ) -> list[DetectedProject]:
-    """Identify development project roots using indexed manifest files and optional `.git`."""
+    """Identify development project roots using indexed manifest files and `.git` flags."""
     marker_names = tuple(_PROJECT_MARKER_TYPES.keys())
     placeholders = ", ".join("?" for _ in marker_names)
 
     rows = conn.execute(
         f"""
         SELECT fo.id AS folder_id, fo.path AS folder_path, fo.name AS folder_name,
-               LOWER(f.name) AS marker_name
+               COALESCE(fo.has_git, 0) AS has_git, LOWER(f.name) AS marker_name
         FROM files f
         JOIN folders fo ON fo.id = f.folder_id
         WHERE f.scan_status = 'indexed'
@@ -59,16 +59,22 @@ def detect_projects(
         marker = str(row["marker_name"])
         if marker not in folder_markers[folder_path]:
             folder_markers[folder_path].append(marker)
+        if int(row["has_git"]) == 1 and ".git" not in folder_markers[folder_path]:
+            folder_markers[folder_path].append(".git")
 
-    # Also detect git-only folders whose `.git` directory was pruned during traversal.
+    # Include git-only repositories detected during directory traversal (`has_git = 1`).
+    git_rows = conn.execute("SELECT path, name FROM folders WHERE has_git = 1").fetchall()
+    for row in git_rows:
+        folder_path = str(row["path"])
+        folder_names.setdefault(folder_path, str(row["name"]))
+        if ".git" not in folder_markers[folder_path]:
+            folder_markers[folder_path].append(".git")
+
+    # For small/legacy indexes without `has_git` populated, check `.git` on candidate folders only.
     if check_git_dir:
-        all_folders = conn.execute("SELECT path, name FROM folders").fetchall()
-        for row in all_folders:
-            folder_path = str(row["path"])
-            if (Path(folder_path) / ".git").exists():
-                folder_names.setdefault(folder_path, str(row["name"]))
-                if ".git" not in folder_markers[folder_path]:
-                    folder_markers[folder_path].append(".git")
+        for folder_path in list(folder_markers.keys()):
+            if ".git" not in folder_markers[folder_path] and (Path(folder_path) / ".git").exists():
+                folder_markers[folder_path].append(".git")
 
     projects: list[DetectedProject] = []
     for folder_path, markers in sorted(folder_markers.items()):

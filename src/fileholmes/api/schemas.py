@@ -53,6 +53,8 @@ class ScanJobStatusResponse(BaseModel):
     folders_scanned: int
     files_indexed: int
     errors_count: int
+    documents_processed: int = 0
+    documents_total: int = 0
     result: ScanResponse | None = None
     error: str | None = None
 

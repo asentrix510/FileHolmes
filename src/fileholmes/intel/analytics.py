@@ -129,44 +129,54 @@ def get_storage_summary(conn: sqlite3.Connection, *, top_n: int = 10) -> Storage
         (top_n,),
     ).fetchall()
 
-    # Roll up direct bytes and recursive subtree bytes for every indexed folder.
-    folder_rows = conn.execute(
+    # Find top-N largest direct folders first (O(files)), then roll up subtrees only for those N.
+    top_folder_rows = conn.execute(
         """
-        WITH RECURSIVE
-        direct_stats AS (
-            SELECT
-                folder_id,
-                COUNT(*) AS direct_files,
-                COALESCE(SUM(size), 0) AS direct_bytes
-            FROM files
-            WHERE scan_status = 'indexed' AND folder_id IS NOT NULL
-            GROUP BY folder_id
-        ),
-        ancestors(ancestor_id, descendant_id) AS (
-            SELECT id, id FROM folders
-            UNION ALL
-            SELECT a.ancestor_id, f.id
-            FROM ancestors a
-            JOIN folders f ON f.parent_id = a.descendant_id
-        )
         SELECT
             fo.id AS folder_id,
             fo.path AS path,
             fo.name AS name,
-            COALESCE(ds.direct_files, 0) AS direct_file_count,
-            COALESCE(ds.direct_bytes, 0) AS direct_bytes,
-            COALESCE(SUM(child_ds.direct_bytes), 0) AS subtree_bytes
-        FROM folders fo
-        LEFT JOIN direct_stats ds ON ds.folder_id = fo.id
-        LEFT JOIN ancestors anc ON anc.ancestor_id = fo.id
-        LEFT JOIN direct_stats child_ds ON child_ds.folder_id = anc.descendant_id
-        GROUP BY fo.id, fo.path, fo.name, ds.direct_files, ds.direct_bytes
-        HAVING subtree_bytes > 0
-        ORDER BY direct_bytes DESC, subtree_bytes DESC, fo.path ASC
+            COUNT(f.id) AS direct_file_count,
+            COALESCE(SUM(f.size), 0) AS direct_bytes
+        FROM files f
+        JOIN folders fo ON fo.id = f.folder_id
+        WHERE f.scan_status = 'indexed' AND f.folder_id IS NOT NULL
+        GROUP BY f.folder_id
+        HAVING direct_bytes > 0
+        ORDER BY direct_bytes DESC, fo.path ASC
         LIMIT ?
         """,
         (top_n,),
     ).fetchall()
+
+    largest_folders: list[FolderBreakdown] = []
+    for row in top_folder_rows:
+        fid = int(row["folder_id"])
+        sub_row = conn.execute(
+            """
+            WITH RECURSIVE subtree(id) AS (
+                SELECT ?
+                UNION ALL
+                SELECT fo.id FROM folders fo
+                JOIN subtree s ON fo.parent_id = s.id
+            )
+            SELECT COALESCE(SUM(f.size), 0) AS subtree_bytes
+            FROM files f
+            WHERE f.scan_status = 'indexed'
+              AND f.folder_id IN (SELECT id FROM subtree)
+            """,
+            (fid,),
+        ).fetchone()
+        largest_folders.append(
+            FolderBreakdown(
+                folder_id=fid,
+                path=str(row["path"]),
+                name=str(row["name"]),
+                direct_file_count=int(row["direct_file_count"]),
+                direct_bytes=int(row["direct_bytes"]),
+                subtree_bytes=int(sub_row["subtree_bytes"]),
+            )
+        )
 
     return StorageSummary(
         total_files=int(totals["total_files"]),
@@ -191,17 +201,7 @@ def get_storage_summary(conn: sqlite3.Connection, *, top_n: int = 10) -> Storage
         ),
         largest_files=tuple(_to_file_stat(r) for r in largest_file_rows),
         oldest_files=tuple(_to_file_stat(r) for r in oldest_file_rows),
-        largest_folders=tuple(
-            FolderBreakdown(
-                folder_id=int(r["folder_id"]),
-                path=str(r["path"]),
-                name=str(r["name"]),
-                direct_file_count=int(r["direct_file_count"]),
-                direct_bytes=int(r["direct_bytes"]),
-                subtree_bytes=int(r["subtree_bytes"]),
-            )
-            for r in folder_rows
-        ),
+        largest_folders=tuple(largest_folders),
     )
 
 

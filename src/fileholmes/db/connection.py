@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS folders (
     path TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL,
     parent_id INTEGER REFERENCES folders(id) ON DELETE CASCADE,
+    has_git INTEGER NOT NULL DEFAULT 0,
     last_scanned_at TEXT NOT NULL
 );
 
@@ -35,6 +36,9 @@ CREATE INDEX IF NOT EXISTS idx_files_folder_id ON files(folder_id);
 CREATE INDEX IF NOT EXISTS idx_files_size ON files(size);
 CREATE INDEX IF NOT EXISTS idx_files_extension ON files(extension);
 CREATE INDEX IF NOT EXISTS idx_files_scan_status ON files(scan_status);
+CREATE INDEX IF NOT EXISTS idx_files_status_size ON files(scan_status, size DESC);
+CREATE INDEX IF NOT EXISTS idx_files_status_mtime ON files(scan_status, modified_at ASC);
+CREATE INDEX IF NOT EXISTS idx_files_status_cat ON files(scan_status, category, size);
 
 CREATE TABLE IF NOT EXISTS documents (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -129,7 +133,10 @@ def connect_db(db_path: Path, *, check_same_thread: bool = False) -> sqlite3.Con
 
 
 def initialize_schema(conn: sqlite3.Connection) -> None:
-    """Enable WAL mode and create core index tables and indexes if they do not exist."""
+    """Enable WAL mode and create/migrate core index tables and indexes."""
     conn.execute("PRAGMA journal_mode=WAL;")
     with conn:
         conn.executescript(_CORE_SCHEMA_SQL)
+        cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(folders)").fetchall()}
+        if "has_git" not in cols:
+            conn.execute("ALTER TABLE folders ADD COLUMN has_git INTEGER NOT NULL DEFAULT 0")

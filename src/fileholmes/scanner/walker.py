@@ -21,6 +21,7 @@ class DiscoveredFolder:
     path: Path
     name: str
     parent_path: Path | None
+    has_git: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,12 +110,10 @@ def walk_roots(
 
         try:
             with os.scandir(current_dir) as entries:
-                yield DiscoveredFolder(
-                    path=current_dir,
-                    name=current_dir.name or str(current_dir),
-                    parent_path=parent_dir,
-                )
                 subdirs_to_push: list[tuple[Path, Path]] = []
+                file_events: list[DiscoveredFile] = []
+                error_events: list[ScanError] = []
+                has_git = False
 
                 for entry in entries:
                     try:
@@ -124,6 +123,8 @@ def walk_roots(
                             continue
 
                         if entry.is_dir(follow_symlinks=follow_symlinks):
+                            if entry.name.lower() == ".git":
+                                has_git = True
                             if entry.name.lower() in excluded_dirs:
                                 continue
                             if _matches_any_pattern(entry.name, entry.path, excluded_patterns):
@@ -133,18 +134,31 @@ def walk_roots(
                             if _matches_any_pattern(entry.name, entry.path, excluded_patterns):
                                 continue
                             stat_result = entry.stat(follow_symlinks=follow_symlinks)
-                            yield DiscoveredFile(
-                                path=Path(entry.path),
-                                name=entry.name,
-                                parent_path=current_dir,
-                                stat_result=stat_result,
+                            file_events.append(
+                                DiscoveredFile(
+                                    path=Path(entry.path),
+                                    name=entry.name,
+                                    parent_path=current_dir,
+                                    stat_result=stat_result,
+                                )
                             )
                     except OSError as exc:
-                        yield ScanError(
-                            path=Path(entry.path),
-                            error_type=type(exc).__name__,
-                            message=str(exc),
+                        error_events.append(
+                            ScanError(
+                                path=Path(entry.path),
+                                error_type=type(exc).__name__,
+                                message=str(exc),
+                            )
                         )
+
+                yield DiscoveredFolder(
+                    path=current_dir,
+                    name=current_dir.name or str(current_dir),
+                    parent_path=parent_dir,
+                    has_git=has_git,
+                )
+                yield from file_events
+                yield from error_events
 
                 # Reverse child folders so stack LIFO pops them in scandir order.
                 for subdir in reversed(subdirs_to_push):

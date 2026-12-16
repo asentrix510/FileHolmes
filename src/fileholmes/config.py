@@ -21,14 +21,19 @@ DEFAULT_EXCLUDED_DIRS: tuple[str, ...] = (
     "MSOCache",
     "Config.Msi",
     # OS & browser temporary/cache directories
+    "AppData",
     "Temp",
     "Cache",
     "Code Cache",
     "GPUCache",
-    # Heavy VCS / build / virtual-env caches
+    # Heavy VCS / build / virtual-env / toolchain caches
     ".git",
     ".venv",
     "venv",
+    "anaconda3",
+    "miniconda3",
+    ".conda",
+    "site-packages",
     "__pycache__",
     "node_modules",
     ".pytest_cache",

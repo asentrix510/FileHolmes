@@ -44,6 +44,15 @@ export function SettingsPage() {
     }
   };
 
+  const stopRunningScan = async () => {
+    try {
+      const updated = await api.stopScan();
+      setJob(updated);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
   const isRunning = job?.status === "running";
 
   return (
@@ -52,7 +61,8 @@ export function SettingsPage() {
         <h2 className="text-2xl font-semibold">Settings & Scanner</h2>
         <p className="text-sm text-slate-400">
           Select a drive (e.g. C:\) or folder to index in the background while keeping the UI
-          responsive.
+          responsive. System and cache folders (Windows, Program Files, AppData, node_modules) are
+          skipped automatically.
         </p>
       </div>
 
@@ -87,13 +97,24 @@ export function SettingsPage() {
             Generate semantic embeddings (slower on full C:\)
           </label>
         </div>
-        <button
-          type="submit"
-          disabled={isRunning}
-          className="rounded-lg bg-sky-500 px-5 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400 disabled:opacity-50"
-        >
-          {isRunning ? "Scanning in background..." : "Start Incremental Scan"}
-        </button>
+        <div className="flex gap-3">
+          <button
+            type="submit"
+            disabled={isRunning}
+            className="rounded-lg bg-sky-500 px-5 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+          >
+            {isRunning ? "Scanning in background..." : "Start Incremental Scan"}
+          </button>
+          {isRunning && (
+            <button
+              type="button"
+              onClick={stopRunningScan}
+              className="rounded-lg border border-rose-500/60 px-4 py-2 text-sm font-medium text-rose-300 hover:bg-rose-950/40"
+            >
+              Stop Scan
+            </button>
+          )}
+        </div>
       </form>
 
       {error && <p className="text-sm text-rose-400">{error}</p>}
@@ -105,7 +126,10 @@ export function SettingsPage() {
           </div>
           <div className="mt-1 text-xs text-sky-300">
             Folders scanned: {job.folders_scanned.toLocaleString()} · New/updated files indexed:{" "}
-            {job.files_indexed.toLocaleString()} · Skipped inaccessible: {job.errors_count}
+            {job.files_indexed.toLocaleString()}
+            {job.documents_total > 0 &&
+              ` · Documents extracted: ${job.documents_processed.toLocaleString()} / ${job.documents_total.toLocaleString()}`}
+            {" · "}Skipped inaccessible: {job.errors_count}
           </div>
         </div>
       )}
@@ -116,9 +140,9 @@ export function SettingsPage() {
         </div>
       )}
 
-      {job?.status === "completed" && job.result && (
+      {(job?.status === "completed" || job?.status === "cancelled") && job.result && (
         <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/25 p-4 text-sm text-emerald-200">
-          Scan finished in {job.result.duration_seconds}s — Added: {job.result.files_added},
+          Scan {job.status} in {job.result.duration_seconds}s — Added: {job.result.files_added},
           Modified: {job.result.files_modified}, Unchanged (skipped): {job.result.files_unchanged},
           Deleted: {job.result.files_deleted}, Chunks created: {job.result.chunks_created},
           Inaccessible skipped: {job.result.errors_count}.

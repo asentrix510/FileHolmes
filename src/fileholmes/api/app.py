@@ -212,6 +212,8 @@ def create_app(
             folders_scanned=snap.folders_scanned,
             files_indexed=snap.files_indexed,
             errors_count=snap.errors_count,
+            documents_processed=snap.documents_processed,
+            documents_total=snap.documents_total,
             result=snap.result,
             error=snap.error,
         )
@@ -227,6 +229,25 @@ def create_app(
             folders_scanned=snap.folders_scanned,
             files_indexed=snap.files_indexed,
             errors_count=snap.errors_count,
+            documents_processed=snap.documents_processed,
+            documents_total=snap.documents_total,
+            result=snap.result,
+            error=snap.error,
+        )
+
+    @app.post("/api/scan/stop", response_model=ScanJobStatusResponse, tags=["scanner"])
+    def stop_scan(request: Request) -> ScanJobStatusResponse:
+        manager: ScanJobManager = request.app.state.scan_jobs
+        snap = manager.request_cancel()
+        return ScanJobStatusResponse(
+            status=snap.status,
+            phase=snap.phase,
+            roots=list(snap.roots),
+            folders_scanned=snap.folders_scanned,
+            files_indexed=snap.files_indexed,
+            errors_count=snap.errors_count,
+            documents_processed=snap.documents_processed,
+            documents_total=snap.documents_total,
             result=snap.result,
             error=snap.error,
         )
