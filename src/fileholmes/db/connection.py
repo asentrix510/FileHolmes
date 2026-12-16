@@ -113,19 +113,23 @@ CREATE INDEX IF NOT EXISTS idx_operation_history_status ON operation_history(sta
 """
 
 
-def connect_db(db_path: Path) -> sqlite3.Connection:
-    """Open a SQLite connection configured with WAL mode and foreign keys."""
+def connect_db(db_path: Path, *, check_same_thread: bool = False) -> sqlite3.Connection:
+    """Open a SQLite connection configured with busy timeout and foreign keys.
+
+    `check_same_thread=False` allows FastAPI's AnyIO threadpool to open, execute,
+    and close a per-request connection across different worker threads safely.
+    """
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), timeout=30.0)
+    conn = sqlite3.connect(str(db_path), timeout=30.0, check_same_thread=check_same_thread)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=5000;")
     conn.execute("PRAGMA synchronous=NORMAL;")
     conn.execute("PRAGMA foreign_keys=ON;")
-    conn.execute("PRAGMA busy_timeout=5000;")
     return conn
 
 
 def initialize_schema(conn: sqlite3.Connection) -> None:
-    """Create core index tables and indexes if they do not exist."""
+    """Enable WAL mode and create core index tables and indexes if they do not exist."""
+    conn.execute("PRAGMA journal_mode=WAL;")
     with conn:
         conn.executescript(_CORE_SCHEMA_SQL)

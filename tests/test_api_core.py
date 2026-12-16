@@ -58,3 +58,20 @@ def test_scan_rejects_missing_directory_with_400(tmp_path: Path) -> None:
         res = client.post("/api/scan", json={"roots": [str(missing)]})
         assert res.status_code == 400
         assert "does not exist" in res.json()["detail"]
+
+
+def test_connect_db_supports_cross_thread_close_for_fastapi_threadpool(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fileholmes.db import connect_db, initialize_schema
+
+    db_path = tmp_path / "threaded.db"
+    init_conn = connect_db(db_path)
+    initialize_schema(init_conn)
+    init_conn.close()
+
+    # Open on main thread, close on worker thread (mirrors AnyIO contextmanager_in_threadpool).
+    conn = connect_db(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 0
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(conn.close).result()
