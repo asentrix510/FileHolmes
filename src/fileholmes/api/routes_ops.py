@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -14,6 +16,8 @@ from fileholmes.api.schemas import (
     OperationRequest,
     RecommendationResponse,
     RecommendationStatusRequest,
+    RevealPathRequest,
+    RevealPathResponse,
 )
 from fileholmes.ops import (
     UnsafePathError,
@@ -21,6 +25,7 @@ from fileholmes.ops import (
     list_operation_history,
     preview_operation,
     undo_operation,
+    validate_safe_path,
 )
 from fileholmes.recommend import (
     RecommendationItem,
@@ -162,3 +167,34 @@ def get_operation_history(conn: DbDep) -> list[OperationRecordResponse]:
         )
         for r in list_operation_history(conn)
     ]
+
+
+def reveal_in_file_manager(target: Path) -> None:
+    """Open the OS file manager highlighting `target`."""
+    if sys.platform == "win32":
+        subprocess.Popen(["explorer.exe", f"/select,{target}"])
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", str(target)])
+    else:
+        subprocess.Popen(["xdg-open", str(target.parent)])
+
+
+@router.post("/ops/reveal", response_model=RevealPathResponse)
+def reveal_file_location(payload: RevealPathRequest, conn: DbDep) -> RevealPathResponse:
+    """Validate `payload.path`, open its folder in Explorer, or mark missing files deleted."""
+    allowed_roots = _get_allowed_roots(conn)
+    try:
+        resolved = validate_safe_path(payload.path, allowed_roots, allow_root_itself=False)
+    except UnsafePathError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    if not resolved.exists():
+        with conn:
+            conn.execute(
+                "UPDATE files SET scan_status = 'deleted' WHERE path = ?",
+                (str(resolved),),
+            )
+        return RevealPathResponse(opened=False, path=str(resolved), missing=True)
+
+    reveal_in_file_manager(resolved)
+    return RevealPathResponse(opened=True, path=str(resolved), missing=False)

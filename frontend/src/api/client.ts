@@ -12,6 +12,7 @@ import type {
   OperationRecord,
   ProjectInfo,
   Recommendation,
+  RevealPathResponse,
   ScanJobStatus,
   ScanRequest,
   ScanResponse,
@@ -147,4 +148,9 @@ export const api = {
   undoOp: (opId: number) =>
     requestJson<OperationRecord>(`/api/ops/undo/${opId}`, { method: "POST" }),
   opsHistory: () => requestJson<OperationRecord[]>("/api/ops/history"),
+  revealPath: (path: string) =>
+    requestJson<RevealPathResponse>("/api/ops/reveal", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    }),
 };

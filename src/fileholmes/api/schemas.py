@@ -267,3 +267,13 @@ class OperationRecordResponse(BaseModel):
     status: str
     created_at: str
     undone_at: str | None
+
+
+class RevealPathRequest(BaseModel):
+    path: str = Field(..., min_length=1)
+
+
+class RevealPathResponse(BaseModel):
+    opened: bool
+    path: str
+    missing: bool = False

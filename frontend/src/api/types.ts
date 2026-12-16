@@ -234,3 +234,9 @@ export interface OperationRecord {
   created_at: string;
   undone_at: string | null;
 }
+
+export interface RevealPathResponse {
+  opened: boolean;
+  path: string;
+  missing: boolean;
+}

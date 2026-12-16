@@ -135,3 +135,42 @@ def test_assistant_recommendations_and_safe_ops_endpoints(tmp_path: Path) -> Non
         history = client.get("/api/ops/history")
         assert history.status_code == 200
         assert len(history.json()) == 1
+
+
+def test_reveal_path_validates_opens_and_marks_missing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    dup1 = workspace / "copy1.bin"
+    dup2 = workspace / "copy2.bin"
+    dup1.write_bytes(b"same-content")
+    dup2.write_bytes(b"same-content")
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"outside")
+
+    revealed: list[Path] = []
+    monkeypatch.setattr(
+        "fileholmes.api.routes_ops.reveal_in_file_manager",
+        lambda target: revealed.append(target),
+    )
+
+    app = create_app(Settings(data_dir=tmp_path / "app"), enable_file_logging=False)
+    with TestClient(app) as client:
+        assert client.post("/api/scan", json={"roots": [str(workspace)]}).status_code == 200
+
+        bad = client.post("/api/ops/reveal", json={"path": str(outside)})
+        assert bad.status_code == 400
+
+        ok = client.post("/api/ops/reveal", json={"path": str(dup1)})
+        assert ok.status_code == 200
+        assert ok.json() == {"opened": True, "path": str(dup1.resolve()), "missing": False}
+        assert revealed == [dup1.resolve()]
+
+        dup2.unlink()
+        missing = client.post("/api/ops/reveal", json={"path": str(dup2)})
+        assert missing.status_code == 200
+        assert missing.json() == {"opened": False, "path": str(dup2.resolve()), "missing": True}
+
+        dups_after = client.get("/api/duplicates").json()
+        assert dups_after["total_groups"] == 0
